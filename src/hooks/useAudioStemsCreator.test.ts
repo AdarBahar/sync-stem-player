@@ -188,4 +188,59 @@ describe('useAudioStemsCreator', () => {
       fetchMock.mockRestore();
     });
   });
+
+  describe('solo and mute state', () => {
+    const loadTwoStems = async () => {
+      const created: HTMLAudioElement[] = [];
+      const RealAudio = globalThis.Audio;
+      const audioSpy = vi.spyOn(globalThis, 'Audio').mockImplementation(function () {
+        const audio = new RealAudio();
+        created.push(audio);
+        return audio;
+      });
+
+      const hook = renderHook(() => useAudioStemsCreator());
+      const files = [
+        new File(['a'], 'song-bass.mp3', { type: 'audio/mpeg' }),
+        new File(['b'], 'song-drums.mp3', { type: 'audio/mpeg' }),
+      ];
+
+      let loading: Promise<unknown> = Promise.resolve();
+      act(() => {
+        loading = hook.result.current.createStemsFromFiles(files);
+      });
+      await waitFor(() => expect(created).toHaveLength(1));
+      triggerMetadataLoaded(created[0], 100);
+      await waitFor(() => expect(created).toHaveLength(2));
+      triggerMetadataLoaded(created[1], 100);
+      await act(async () => {
+        await loading;
+      });
+
+      audioSpy.mockRestore();
+      return hook;
+    };
+
+    it('should show a muted stem as unmuted after it is soloed', async () => {
+      const { result } = await loadTwoStems();
+      const [bass] = result.current.stems;
+
+      act(() => result.current.setStemMuted(bass.id, true));
+      expect(result.current.stems[0].muted).toBe(true);
+
+      act(() => result.current.setStemSolo(bass.id, true));
+      expect(result.current.stems[0]).toMatchObject({ muted: false, solo: true });
+    });
+
+    it('should clear solo on screen when the soloed stem is muted', async () => {
+      const { result } = await loadTwoStems();
+      const [bass] = result.current.stems;
+
+      act(() => result.current.setStemSolo(bass.id, true));
+      act(() => result.current.setStemMuted(bass.id, true));
+
+      expect(result.current.stems[0]).toMatchObject({ muted: true, solo: false });
+      expect(result.current.stems.some(stem => stem.solo)).toBe(false);
+    });
+  });
 });

@@ -23,6 +23,9 @@ export interface AudioEngineCallbacks {
   onLoadProgress?: (progress: number) => void;
 }
 
+const toError = (reason: unknown): Error =>
+  reason instanceof Error ? reason : new Error(String(reason));
+
 export class AudioEngine {
   private audioContext: AudioContext | null = null;
   private audioContextPromise: Promise<void> | null = null;
@@ -35,6 +38,8 @@ export class AudioEngine {
   private syncThreshold = 0.1; // seconds
   private updateInterval: ReturnType<typeof setInterval> | null = null;
   private callbacks: AudioEngineCallbacks = {};
+  // Changes on each play() and pause(), so a play() that is still starting can tell that it was replaced
+  private playRequest = 0;
 
   constructor(callbacks: AudioEngineCallbacks = {}) {
     this.callbacks = callbacks;
@@ -86,7 +91,6 @@ export class AudioEngine {
       };
 
       this.stems.set(id, stem);
-      this.setupAudioEventListeners(stem);
 
       // Wait for metadata to load
       await new Promise<void>((resolve, reject) => {
@@ -111,9 +115,17 @@ export class AudioEngine {
         audio.addEventListener('error', onError);
       });
 
+      // Attached after the load, so a load failure is reported once, by the rejected promise
+      this.setupAudioEventListeners(stem);
+
       return stem;
     } catch (error) {
       console.error(`Failed to load stem ${id}:`, error);
+      const failed = this.stems.get(id);
+      if (failed) {
+        URL.revokeObjectURL(failed.audio.src);
+        this.stems.delete(id);
+      }
       throw error;
     }
   }
@@ -128,7 +140,8 @@ export class AudioEngine {
     });
     
     audio.addEventListener('ended', () => {
-      if (this.isPlaying) {
+      // Stems can differ in length: playback ends when the last one ends
+      if (this.isPlaying && this.allStemsEnded()) {
         this.handlePlaybackEnd();
       }
     });
@@ -141,41 +154,70 @@ export class AudioEngine {
   }
 
   async play() {
+    const request = ++this.playRequest;
+
     try {
       await this.resumeAudioContext();
-      
-      this.synchronizeStems();
-      
-      const playPromises: Promise<void>[] = [];
-      for (const stem of this.stems.values()) {
-        if (stem.loaded && stem.audio) {
-          playPromises.push(stem.audio.play());
-        }
+      // pause() or a newer play() ran while the context resumed
+      if (request !== this.playRequest) return;
+
+      const playable = this.getLoadedStems();
+      if (playable.length === 0) return;
+
+      if (this.currentTime >= this.duration) {
+        this.seek(0);
       }
-      
-      await Promise.all(playPromises);
-      
+      this.synchronizeStems();
+
       this.isPlaying = true;
       this.startTimeUpdates();
-      
       this.callbacks.onPlayStateChange?.(true);
+
+      const results = await Promise.allSettled(
+        playable
+          .filter(stem => this.currentTime < stem.duration)
+          .map(stem => stem.audio.play())
+      );
+      // A pause() during the start rejects these promises; that is not an error
+      if (request !== this.playRequest) return;
+
+      const failures = results.filter(
+        (result): result is PromiseRejectedResult => result.status === 'rejected'
+      );
+      if (failures.length === 0) return;
+
+      console.error('Failed to play audio:', failures.map(failure => failure.reason));
+      if (failures.length === results.length) {
+        this.pause();
+        this.callbacks.onError?.(toError(failures[0].reason));
+      } else {
+        this.callbacks.onError?.(
+          new Error(`${failures.length} of ${results.length} stems could not play`)
+        );
+      }
     } catch (error) {
       console.error('Failed to play audio:', error);
-      this.callbacks.onError?.(error as Error);
+      if (request === this.playRequest) {
+        this.pause();
+        this.callbacks.onError?.(toError(error));
+      }
     }
   }
 
   pause() {
-    for (const stem of this.stems.values()) {
-      if (stem.loaded && stem.audio) {
-        stem.audio.pause();
-      }
+    this.playRequest++;
+
+    for (const stem of this.getLoadedStems()) {
+      stem.audio.pause();
     }
-    
+
+    const wasPlaying = this.isPlaying;
     this.isPlaying = false;
     this.stopTimeUpdates();
-    
-    this.callbacks.onPlayStateChange?.(false);
+
+    if (wasPlaying) {
+      this.callbacks.onPlayStateChange?.(false);
+    }
   }
 
   stop() {
@@ -186,11 +228,18 @@ export class AudioEngine {
   seek(time: number) {
     this.currentTime = Math.max(0, Math.min(time, this.duration));
     
-    for (const stem of this.stems.values()) {
-      if (stem.loaded && stem.audio) {
-        stem.audio.currentTime = this.currentTime;
+    for (const stem of this.getLoadedStems()) {
+      stem.audio.currentTime = Math.min(this.currentTime, stem.duration);
+
+      // A shorter stem that ended stays paused; start it again after a seek back into its range
+      if (this.isPlaying && stem.audio.paused && this.currentTime < stem.duration) {
+        stem.audio.play().catch(() => {
+          // Reported by the next play() if it persists
+        });
       }
     }
+
+    this.callbacks.onTimeUpdate?.(this.currentTime);
   }
 
   setMasterVolume(volume: number) {
@@ -281,9 +330,10 @@ export class AudioEngine {
   private synchronizeStems() {
     for (const stem of this.stems.values()) {
       if (stem.loaded && stem.audio) {
-        const timeDiff = Math.abs(stem.audio.currentTime - this.currentTime);
+        const target = Math.min(this.currentTime, stem.duration);
+        const timeDiff = Math.abs(stem.audio.currentTime - target);
         if (timeDiff > this.syncThreshold) {
-          stem.audio.currentTime = this.currentTime;
+          stem.audio.currentTime = target;
         }
       }
     }
@@ -343,9 +393,20 @@ export class AudioEngine {
     );
   }
 
+  private getLoadedStems(): StemData[] {
+    return Array.from(this.stems.values()).filter(stem => stem.loaded && stem.audio);
+  }
+
+  private allStemsEnded(): boolean {
+    return this.getLoadedStems().every(stem => stem.audio.ended);
+  }
+
   private handlePlaybackEnd() {
+    this.playRequest++;
     this.isPlaying = false;
     this.stopTimeUpdates();
+    this.currentTime = this.duration;
+    this.callbacks.onTimeUpdate?.(this.currentTime);
     this.callbacks.onPlayStateChange?.(false);
   }
 
