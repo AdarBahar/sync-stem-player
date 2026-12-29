@@ -12,6 +12,7 @@ const setup = (isPlaying = false) => {
         <input type="range" data-testid="slider" />
         <input type="text" data-testid="text" />
         <button data-testid="button">Mute</button>
+        <a href="https://example.com" data-testid="link">Link</a>
       </div>
     );
   };
@@ -54,6 +55,12 @@ describe('useKeyboardShortcuts', () => {
     const { onPlay, getByTestId } = setup();
     fireEvent.keyDown(getByTestId('button'), { code: 'Space' });
     expect(onPlay).not.toHaveBeenCalled();
+  });
+
+  it('should toggle playback with Space while a link has focus', () => {
+    const { onPlay, getByTestId } = setup();
+    fireEvent.keyDown(getByTestId('link'), { code: 'Space' });
+    expect(onPlay).toHaveBeenCalledTimes(1);
   });
 
   it('should ignore a held Space key and keys with a modifier', () => {

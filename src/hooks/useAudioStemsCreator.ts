@@ -139,8 +139,10 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
 
     try {
       const newStems: Stem[] = [];
+      const failedFiles: string[] = [];
 
       for (let i = 0; i < DEMO_FILE_PATHS.length; i++) {
+        const fileName = DEMO_FILE_PATHS[i].split('/').pop() || `demo-${i}.mp3`;
         try {
           const response = await fetch(DEMO_FILE_PATHS[i]);
           const contentType = response.headers.get('content-type') ?? '';
@@ -148,15 +150,18 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
           if (!response.ok || contentType.includes('text/html')) continue;
 
           const blob = await response.blob();
-          const file = new File([blob], DEMO_FILE_PATHS[i].split('/').pop() || `demo-${i}.mp3`, { type: 'audio/mpeg' });
+          const file = new File([blob], fileName, { type: 'audio/mpeg' });
           const stemData = await engine.loadStem(`demo-${i}`, file);
           newStems.push(convertStemDataToStem(stemData));
         } catch {
-          // Demo file missing or unreadable; reported below if none load
+          failedFiles.push(fileName);
         }
       }
 
       if (newStems.length > 0) {
+        if (failedFiles.length > 0) {
+          onError?.(`Failed to load: ${failedFiles.join(', ')}`);
+        }
         setStems(newStems);
         setDuration(engine.getDuration());
         onSuccess?.(`Loaded demo: ${newStems.length} stems`);
