@@ -133,12 +133,6 @@ export class AudioEngine {
   private setupAudioEventListeners(stem: StemData) {
     const { audio } = stem;
     
-    audio.addEventListener('timeupdate', () => {
-      if (this.isPlaying && !stem.muted && !this.soloedStem) {
-        this.currentTime = audio.currentTime;
-      }
-    });
-    
     audio.addEventListener('ended', () => {
       // Stems can differ in length: playback ends when the last one ends
       if (this.isPlaying && this.allStemsEnded()) {

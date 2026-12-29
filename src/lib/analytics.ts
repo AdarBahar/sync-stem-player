@@ -8,7 +8,53 @@ declare global {
   }
 }
 
+// A slider fires a change for every step of a drag. Events of one gesture are merged
+// into one event, sent when the control has been still for this long.
+const SETTLE_MS = 500;
+
+const pending = new Map<string, {
+  timer: ReturnType<typeof setTimeout>;
+  event: string;
+  properties: Record<string, unknown>;
+}>();
+
+const send = (key: string) => {
+  const entry = pending.get(key);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  pending.delete(key);
+  analytics.track(entry.event, entry.properties);
+};
+
+/**
+ * Sends one event for a burst of calls with the same key. The properties come from the
+ * last call, except the names in keepFirst, which keep the value of the first call.
+ */
+const trackSettled = (
+  key: string,
+  event: string,
+  properties: Record<string, unknown>,
+  keepFirst: string[] = []
+) => {
+  const previous = pending.get(key);
+  const merged = { ...properties };
+  if (previous) {
+    clearTimeout(previous.timer);
+    for (const name of keepFirst) {
+      merged[name] = previous.properties[name];
+    }
+  }
+  pending.set(key, { timer: setTimeout(() => send(key), SETTLE_MS), event, properties: merged });
+};
+
 export const analytics = {
+  /** Sends the events that still wait for their control to settle. */
+  flush() {
+    for (const key of Array.from(pending.keys())) {
+      send(key);
+    }
+  },
+
   track(event: string, properties?: Record<string, unknown>) {
     window.BaharAnalytics?.track(event, properties);
   },
@@ -47,18 +93,19 @@ export const analytics = {
   },
 
   stemVolumeChanged(stemName: string, volume: number) {
-    this.track('Stem Volume Changed', { stem_name: stemName, volume });
+    trackSettled(`stem-volume:${stemName}`, 'Stem Volume Changed', { stem_name: stemName, volume });
   },
 
   masterVolumeChanged(volume: number) {
-    this.track('Master Volume Changed', { volume });
+    trackSettled('master-volume', 'Master Volume Changed', { volume });
   },
 
   seeked(fromTime: number, toTime: number, duration: number) {
-    this.track('Seeked', { from_time: fromTime, to_time: toTime, duration });
+    trackSettled('seek', 'Seeked', { from_time: fromTime, to_time: toTime, duration }, ['from_time']);
   },
 
   backToUpload(playDuration: number) {
+    this.flush();
     this.track('Back to Upload', { play_duration_seconds: playDuration });
   },
 };

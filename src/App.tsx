@@ -13,7 +13,8 @@ function App() {
     stems,
     isLoading,
     isPlaying,
-    currentTime,
+    getCurrentTime,
+    subscribeToTime,
     duration,
     createStemsFromFiles,
     createDemoStems,
@@ -70,7 +71,8 @@ function App() {
         <StemPlayer
           stems={stems}
           isPlaying={isPlaying}
-          currentTime={currentTime}
+          getCurrentTime={getCurrentTime}
+          subscribeToTime={subscribeToTime}
           duration={duration}
           onBack={handleBackToUpload}
           onPlay={play}

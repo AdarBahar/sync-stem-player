@@ -85,7 +85,7 @@ const StemTrack = memo(({ stem, soloedStemId, onVolumeChange, onMute, onSolo }: 
   const colorClasses = getColorClasses(stem.color);
 
   return (
-    <div className={`bg-slate-900/30 backdrop-blur-xl rounded-xl p-4 border border-slate-800 hover:border-slate-700 transition-all duration-300 border-l-4 ${colorClasses.track} group`}>
+    <div className={`bg-slate-900/75 rounded-xl p-4 border border-slate-800 hover:border-slate-700 transition-all duration-300 border-l-4 ${colorClasses.track} group`}>
       <div className="flex items-center justify-between gap-4">
         {/* Track Info */}
         <div className="flex items-center gap-3 min-w-0 flex-1">
