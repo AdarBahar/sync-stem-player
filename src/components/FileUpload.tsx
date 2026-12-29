@@ -6,9 +6,16 @@ import { analytics } from '../lib/analytics';
 interface FileUploadProps {
   onFilesSelected: (files: File[]) => void;
   onPlayDemo: () => void;
+  onFilesRejected?: (message: string) => void;
 }
 
-const FileUpload: React.FC<FileUploadProps> = ({ onFilesSelected, onPlayDemo }) => {
+// Some systems give FLAC, AIFF and other audio files an empty MIME type
+const AUDIO_EXTENSION = /\.(mp3|wav|flac|m4a|aac|ogg|oga|opus|aif|aiff|webm)$/i;
+
+const isAudioFile = (file: File) =>
+  file.type.startsWith('audio/') || (file.type === '' && AUDIO_EXTENSION.test(file.name));
+
+const FileUpload: React.FC<FileUploadProps> = ({ onFilesSelected, onPlayDemo, onFilesRejected }) => {
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
@@ -18,16 +25,20 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesSelected, onPlayDemo }) 
     e.preventDefault();
     e.stopPropagation();
 
-    const files = Array.from(e.dataTransfer.files).filter(file =>
-      file.type.startsWith('audio/')
-    );
+    const dropped = Array.from(e.dataTransfer.files);
+    const files = dropped.filter(isAudioFile);
+
+    if (dropped.length > 0 && files.length === 0) {
+      onFilesRejected?.('None of the dropped files is an audio file.');
+      return;
+    }
 
     if (files.length > 0) {
       const totalSizeMB = files.reduce((acc, f) => acc + f.size, 0) / (1024 * 1024);
       analytics.filesUploaded(files.length, Math.round(totalSizeMB * 10) / 10);
       onFilesSelected(files);
     }
-  }, [onFilesSelected]);
+  }, [onFilesSelected, onFilesRejected]);
 
   const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
