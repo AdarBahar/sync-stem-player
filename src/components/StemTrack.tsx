@@ -126,7 +126,8 @@ const StemTrack = memo(({ stem, soloedStemId, onVolumeChange, onMute, onSolo }: 
           <button
             onClick={() => onMute(stem.id)}
             aria-pressed={stem.muted}
-            aria-label={`Mute ${stem.name}`}
+            // The visible text says "Muted" also when another stem's solo silences this one
+            aria-label={isEffectivelyMuted && !stem.muted ? `Mute ${stem.name} (silenced by solo)` : `Mute ${stem.name}`}
             className={`px-3 py-1.5 rounded-lg font-medium transition-all duration-200 text-xs ${
               isEffectivelyMuted
                 ? 'bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-500/25'
