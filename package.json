@@ -10,7 +10,7 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "serve": "vite preview --port 8080",
-    "type-check": "tsc --noEmit",
+    "type-check": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
     "build:analyze": "vite build --mode analyze",
     "clean": "rm -rf dist node_modules/.vite",
     "build:mamp": "node build-for-mamp.js",
@@ -80,7 +80,7 @@
   },
   "homepage": "https://github.com/AdarBahar/sync-stem-player#readme",
   "engines": {
-    "node": ">=18.0.0",
+    "node": ">=20.19.0",
     "npm": ">=8.0.0"
   },
   "browserslist": [
