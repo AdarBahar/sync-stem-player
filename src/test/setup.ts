@@ -72,8 +72,9 @@ class MockAudioContext {
   close = vi.fn(() => Promise.resolve());
 }
 
-vi.stubGlobal('AudioContext', vi.fn(() => new MockAudioContext()));
-vi.stubGlobal('webkitAudioContext', vi.fn(() => new MockAudioContext()));
+// Stub with the class itself: an arrow function mock cannot be called with `new`
+vi.stubGlobal('AudioContext', MockAudioContext);
+vi.stubGlobal('webkitAudioContext', MockAudioContext);
 
 // Export for use in tests
 export { MockAudioElement };

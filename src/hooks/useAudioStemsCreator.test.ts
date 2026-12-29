@@ -146,5 +146,46 @@ describe('useAudioStemsCreator', () => {
       // This would require mocking the full audio loading flow
     });
   });
-});
 
+  describe('demo stems', () => {
+    it('should report an error and return no stems when the demo files are missing', async () => {
+      const onError = vi.fn();
+      const fetchMock = vi.spyOn(globalThis, 'fetch')
+        .mockImplementation(async () => new Response('', { status: 404 }));
+
+      const { result } = renderHook(() => useAudioStemsCreator({ onError }));
+
+      let demoStems: unknown[] = [];
+      await act(async () => {
+        demoStems = await result.current.createDemoStems();
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(demoStems).toEqual([]);
+      expect(result.current.stems).toEqual([]);
+      expect(result.current.isLoading).toBe(false);
+      expect(onError).toHaveBeenCalledWith(expect.stringContaining('not available'));
+
+      fetchMock.mockRestore();
+    });
+
+    it('should skip an HTML fallback page served in place of a demo file', async () => {
+      const onError = vi.fn();
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } })
+      );
+
+      const { result } = renderHook(() => useAudioStemsCreator({ onError }));
+
+      let demoStems: unknown[] = [];
+      await act(async () => {
+        demoStems = await result.current.createDemoStems();
+      });
+
+      expect(demoStems).toEqual([]);
+      expect(onError.mock.calls).toEqual([[expect.stringContaining('not available')]]);
+
+      fetchMock.mockRestore();
+    });
+  });
+});

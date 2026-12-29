@@ -37,8 +37,10 @@ function App() {
   };
 
   const handlePlayDemo = async () => {
-    await createDemoStems();
-    setView('player');
+    const demoStems = await createDemoStems();
+    if (demoStems.length > 0) {
+      setView('player');
+    }
   };
 
   const handleBackToUpload = () => {
