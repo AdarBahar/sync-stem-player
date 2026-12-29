@@ -37,8 +37,8 @@ const useKeyboardShortcuts = ({
       }
 
       if (event.code === 'Space') {
-        // A focused button or link handles Space itself
-        if (target.tagName === 'BUTTON' || target.tagName === 'A') return;
+        // A focused button handles Space itself
+        if (target.tagName === 'BUTTON') return;
       } else if (isSlider) {
         // A focused slider keeps its own arrow, Home and End keys
         return;

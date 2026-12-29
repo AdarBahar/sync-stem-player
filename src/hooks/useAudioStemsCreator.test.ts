@@ -189,6 +189,49 @@ describe('useAudioStemsCreator', () => {
     });
   });
 
+  describe('demo stems with one bad file', () => {
+    it('should name a demo file that fails to load when the others load', async () => {
+      const onError = vi.fn();
+      const onSuccess = vi.fn();
+      const created: HTMLAudioElement[] = [];
+      const RealAudio = globalThis.Audio;
+      const audioSpy = vi.spyOn(globalThis, 'Audio').mockImplementation(function () {
+        const audio = new RealAudio();
+        created.push(audio);
+        return audio;
+      });
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        new Response('audio', { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+      );
+
+      const { result } = renderHook(() => useAudioStemsCreator({ onError, onSuccess }));
+
+      let loading: Promise<unknown> = Promise.resolve();
+      act(() => {
+        loading = result.current.createDemoStems();
+      });
+      for (let i = 0; i < 4; i++) {
+        await waitFor(() => expect(created).toHaveLength(i + 1));
+        if (i === 0) {
+          (created[i] as unknown as { _triggerEvent: (e: string) => void })._triggerEvent('error');
+        } else {
+          triggerMetadataLoaded(created[i], 100);
+        }
+      }
+      await act(async () => {
+        await loading;
+      });
+
+      expect(result.current.stems).toHaveLength(3);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith('Failed to load: Led Zeppelin - Ramble On - bass.mp3');
+      expect(onSuccess).toHaveBeenCalledWith('Loaded demo: 3 stems');
+
+      audioSpy.mockRestore();
+      fetchMock.mockRestore();
+    });
+  });
+
   describe('solo and mute state', () => {
     const loadTwoStems = async () => {
       const created: HTMLAudioElement[] = [];

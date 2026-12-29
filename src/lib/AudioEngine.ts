@@ -378,9 +378,16 @@ export class AudioEngine {
     }
   }
 
+  // A stem at its own end is not a time reference. After a seek to its end the browser
+  // reports it as not paused for a moment, so `paused` alone is not enough.
+  private isRunning(stem: StemData): boolean {
+    const { audio } = stem;
+    return stem.loaded && !audio.paused && !audio.ended && audio.currentTime < stem.duration;
+  }
+
   private getFirstPlayingStem(): StemData | null {
     for (const stem of this.stems.values()) {
-      if (stem.loaded && stem.audio && !stem.audio.paused) {
+      if (this.isRunning(stem)) {
         return stem;
       }
     }
@@ -388,17 +395,19 @@ export class AudioEngine {
   }
 
   private getPlayingStems(): StemData[] {
-    return Array.from(this.stems.values()).filter(
-      stem => stem.loaded && stem.audio && !stem.audio.paused
-    );
+    return Array.from(this.stems.values()).filter(stem => this.isRunning(stem));
   }
 
   private getLoadedStems(): StemData[] {
     return Array.from(this.stems.values()).filter(stem => stem.loaded && stem.audio);
   }
 
+  // A stem counts as finished when it no longer runs: it ended, it never started, or it
+  // failed. `ended` alone can stay false for a stem that was set to its end while paused.
   private allStemsEnded(): boolean {
-    return this.getLoadedStems().every(stem => stem.audio.ended);
+    return this.getLoadedStems().every(
+      ({ audio }) => audio.ended || audio.paused || Boolean(audio.error)
+    );
   }
 
   private handlePlaybackEnd() {

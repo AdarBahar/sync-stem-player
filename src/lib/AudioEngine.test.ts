@@ -324,6 +324,56 @@ describe('AudioEngine', () => {
     });
   });
 
+  describe('stems of different length', () => {
+    it('should keep the seek target when a seek passes the end of a shorter stem', async () => {
+      vi.useFakeTimers();
+      try {
+        const short = await loadTestStem('short', 20);
+        const long = await loadTestStem('long', 30);
+        await engine.play();
+
+        // The browser still reports the short stem as not paused just after the seek
+        engine.seek(25);
+        expect(short.currentTime).toBe(20);
+        expect(short.paused).toBe(false);
+
+        vi.advanceTimersByTime(100);
+
+        expect(engine.getCurrentTime()).toBe(25);
+        expect(long.currentTime).toBe(25);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should end playback when the only stem that could play ends', async () => {
+      const bad = await loadTestStem('bad', 100);
+      const good = await loadTestStem('good', 100);
+      bad.play = () => Promise.reject(new Error('NotSupportedError'));
+      await engine.play();
+      expect(engine.getIsPlaying()).toBe(true);
+
+      Object.assign(good, { ended: true, paused: true });
+      good._triggerEvent('ended');
+
+      expect(engine.getIsPlaying()).toBe(false);
+    });
+
+    it('should end playback when a shorter stem is paused at its end without the ended flag', async () => {
+      const short = await loadTestStem('short', 4);
+      const long = await loadTestStem('long', 8);
+      engine.seek(6);
+      await engine.play();
+      expect(short.paused).toBe(true);
+      expect(short.ended).toBe(false);
+
+      Object.assign(long, { ended: true, paused: true });
+      long._triggerEvent('ended');
+
+      expect(engine.getIsPlaying()).toBe(false);
+    });
+  });
+
   describe('play and pause race', () => {
     it('should not report an error when pause interrupts a starting play', async () => {
       const audio = await loadTestStem('one', 100);
