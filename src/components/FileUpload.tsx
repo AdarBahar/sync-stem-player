@@ -38,11 +38,6 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesSelected, onPlayDemo }) 
     }
   }, [onFilesSelected]);
 
-  const handlePlayDemo = useCallback(() => {
-    analytics.demoPlayed();
-    onPlayDemo();
-  }, [onPlayDemo]);
-
   const supportedFormats = ['MP3', 'WAV', 'FLAC', 'M4A', 'OGG', 'AIFF'];
 
   return (
@@ -66,7 +61,7 @@ const FileUpload: React.FC<FileUploadProps> = ({ onFilesSelected, onPlayDemo }) 
             {/* Demo Button */}
             <div className="mt-8">
               <button
-                onClick={handlePlayDemo}
+                onClick={onPlayDemo}
                 className="bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white px-10 py-4 rounded-xl font-semibold transition-all duration-300 transform hover:scale-105 hover:shadow-2xl hover:shadow-orange-500/25 inline-flex items-center space-x-3"
               >
                 <FileAudio className="w-5 h-5" />

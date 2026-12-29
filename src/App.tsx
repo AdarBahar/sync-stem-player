@@ -3,6 +3,7 @@ import FileUpload from './components/FileUpload';
 import StemPlayer from './components/StemPlayer';
 import useAudioStemsCreator from './hooks/useAudioStemsCreator';
 import { useToast } from './contexts/ToastContext';
+import { analytics } from './lib/analytics';
 
 function App() {
   const [view, setView] = useState<'upload' | 'player'>('upload');
@@ -37,8 +38,11 @@ function App() {
   };
 
   const handlePlayDemo = async () => {
-    await createDemoStems();
-    setView('player');
+    const demoStems = await createDemoStems();
+    if (demoStems.length > 0) {
+      analytics.demoPlayed();
+      setView('player');
+    }
   };
 
   const handleBackToUpload = () => {

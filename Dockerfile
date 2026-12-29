@@ -1,6 +1,6 @@
 # Multi-stage build for Synchronized Stem Player
 # Stage 1: Build the React application
-FROM node:18-alpine AS builder
+FROM node:22-alpine AS builder
 
 # Set working directory
 WORKDIR /app
@@ -9,7 +9,7 @@ WORKDIR /app
 COPY package*.json ./
 
 # Install dependencies
-RUN npm ci --only=production=false
+RUN npm ci
 
 # Copy source code
 COPY . .
@@ -25,9 +25,6 @@ COPY nginx.conf /etc/nginx/nginx.conf
 
 # Copy built application from builder stage
 COPY --from=builder /app/dist /usr/share/nginx/html
-
-# Copy demo files if they exist
-COPY --from=builder /app/examples /usr/share/nginx/html/examples
 
 # Create a non-root user for security
 RUN addgroup -g 1001 -S nodejs && \

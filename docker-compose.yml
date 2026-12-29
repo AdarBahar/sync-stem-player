@@ -20,7 +20,7 @@ services:
 
   # Development server with Vite
   dev-server:
-    image: node:18-alpine
+    image: node:22-alpine
     container_name: stem-player-dev
     working_dir: /app
     ports:
