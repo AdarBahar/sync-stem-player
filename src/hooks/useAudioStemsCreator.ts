@@ -205,40 +205,36 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
     audioEngineRef.current?.setMasterVolume(volume);
   }, []);
 
-  // A) User changes a stem's volume slider
-  const setStemVolume = useCallback((stemId: string, volume: number) => {
-    // Update audio engine
-    audioEngineRef.current?.setStemVolume(stemId, volume);
-    // Update state
-    setStems(prev => prev.map(stem =>
-      stem.id === stemId ? { ...stem, volume } : stem
-    ));
-  }, []);
+  // The engine owns volume, mute and solo: muting a soloed stem clears its solo, and
+  // soloing a muted stem unmutes it. Copy the result back, so the screen cannot differ.
+  const syncStemsFromEngine = useCallback(() => {
+    const engine = audioEngineRef.current;
+    if (!engine) return;
 
-  // B) Toggle mute on stem
-  const setStemMuted = useCallback((stemId: string, muted: boolean) => {
-    // Update audio engine (it handles audio.muted internally)
-    audioEngineRef.current?.setStemMuted(stemId, muted);
-    // Update state
-    setStems(prev => prev.map(stem =>
-      stem.id === stemId ? { ...stem, muted } : stem
-    ));
-  }, []);
-
-  // C) Toggle solo on stem
-  const setStemSolo = useCallback((stemId: string, solo: boolean) => {
-    // Update audio engine (it handles muting other stems internally)
-    audioEngineRef.current?.setStemSolo(stemId, solo);
-    // Update state - only one stem can be soloed at a time
     setStems(prev => prev.map(stem => {
-      if (stem.id === stemId) {
-        return { ...stem, solo };
-      } else {
-        // Turn off solo for all other stems
-        return { ...stem, solo: false };
+      const data = engine.getStem(stem.id);
+      if (!data) return stem;
+      if (data.volume === stem.volume && data.muted === stem.muted && data.solo === stem.solo) {
+        return stem;
       }
+      return { ...stem, volume: data.volume, muted: data.muted, solo: data.solo };
     }));
   }, []);
+
+  const setStemVolume = useCallback((stemId: string, volume: number) => {
+    audioEngineRef.current?.setStemVolume(stemId, volume);
+    syncStemsFromEngine();
+  }, [syncStemsFromEngine]);
+
+  const setStemMuted = useCallback((stemId: string, muted: boolean) => {
+    audioEngineRef.current?.setStemMuted(stemId, muted);
+    syncStemsFromEngine();
+  }, [syncStemsFromEngine]);
+
+  const setStemSolo = useCallback((stemId: string, solo: boolean) => {
+    audioEngineRef.current?.setStemSolo(stemId, solo);
+    syncStemsFromEngine();
+  }, [syncStemsFromEngine]);
 
   return {
     stems,

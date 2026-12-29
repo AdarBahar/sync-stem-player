@@ -61,7 +61,11 @@ function App() {
           </div>
         </div>
       ) : view === 'upload' ? (
-        <FileUpload onFilesSelected={handleFilesSelected} onPlayDemo={handlePlayDemo} />
+        <FileUpload
+          onFilesSelected={handleFilesSelected}
+          onPlayDemo={handlePlayDemo}
+          onFilesRejected={toast.error}
+        />
       ) : (
         <StemPlayer
           stems={stems}

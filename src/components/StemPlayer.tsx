@@ -64,8 +64,11 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
   // Check if any stem is soloed
   const soloedStemId = stems.find(s => s.solo)?.id ?? null;
 
-  // Check if all tracks are muted (or effectively muted due to solo)
-  const allTracksMuted = stems.length > 0 && stems.every(stem => stem.muted);
+  // A track is silent when it is muted, when another track is soloed, or at zero volume
+  const allTracksMuted = stems.length > 0 && stems.every(stem =>
+    stem.volume === 0 ||
+    (soloedStemId !== null ? stem.id !== soloedStemId : stem.muted)
+  );
 
   const togglePlayPause = useCallback(() => {
     if (isPlaying) {
@@ -215,6 +218,7 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
                   type="range"
                   min="0"
                   max="100"
+                  step="0.1"
                   value={duration ? (currentTime / duration) * 100 : 0}
                   onChange={handleProgressChange}
                   className="w-full h-2 bg-slate-700 rounded-full appearance-none cursor-pointer progress-slider"

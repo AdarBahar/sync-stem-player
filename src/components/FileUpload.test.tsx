@@ -76,5 +76,34 @@ describe('FileUpload', () => {
     expect(screen.getByText('Synchronized Playback')).toBeInTheDocument();
     expect(screen.getByText('Smart Detection')).toBeInTheDocument();
   });
-});
 
+  describe('dropped files', () => {
+    const dropFiles = (files: File[]) => {
+      const zone = screen.getByText('Drop your stem files here').closest('[class*="border-dashed"]')!;
+      fireEvent.drop(zone, { dataTransfer: { files } });
+    };
+
+    it('should accept an audio file that has no MIME type', () => {
+      const onFilesSelected = vi.fn();
+      render(<FileUpload onFilesSelected={onFilesSelected} onPlayDemo={vi.fn()} />);
+      const flac = new File(['x'], 'song-bass.flac', { type: '' });
+
+      dropFiles([flac, new File(['x'], 'notes.txt', { type: 'text/plain' })]);
+
+      expect(onFilesSelected).toHaveBeenCalledWith([flac]);
+    });
+
+    it('should report a drop that has no audio file', () => {
+      const onFilesSelected = vi.fn();
+      const onFilesRejected = vi.fn();
+      render(
+        <FileUpload onFilesSelected={onFilesSelected} onPlayDemo={vi.fn()} onFilesRejected={onFilesRejected} />
+      );
+
+      dropFiles([new File(['x'], 'cover.png', { type: 'image/png' })]);
+
+      expect(onFilesSelected).not.toHaveBeenCalled();
+      expect(onFilesRejected).toHaveBeenCalledTimes(1);
+    });
+  });
+});
