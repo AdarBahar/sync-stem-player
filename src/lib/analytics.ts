@@ -47,7 +47,8 @@ const trackSettled = (
   pending.set(key, { timer: setTimeout(() => send(key), SETTLE_MS), event, properties: merged });
 };
 
-// A tab that closes within the settle time must not lose its waiting events
+// Hand the waiting events to the analytics script before the page goes away.
+// Whether that script still uploads them from a closing page is up to it.
 if (typeof window !== 'undefined') {
   window.addEventListener('pagehide', () => analytics.flush());
 }
