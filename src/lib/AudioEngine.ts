@@ -1,16 +1,21 @@
 /**
- * Audio Engine for Synchronized Stem Playback
- * TypeScript version adapted from the original JavaScript implementation
+ * Audio engine for synchronized stem playback.
+ *
+ * Each stem is decoded to an AudioBuffer. On play, one AudioBufferSourceNode per stem is
+ * scheduled to start at the same time on the AudioContext clock, so the stems stay
+ * sample-accurate with no drift correction. Volume, mute and solo are GainNodes, which
+ * also work on iOS, where HTMLAudioElement.volume is read-only.
+ *
+ * Signal path: source -> stem gain -> master gain -> destination
  */
 
 export interface StemData {
   id: string;
   name: string;
   file: File;
-  audio: HTMLAudioElement;
+  buffer: AudioBuffer;
   loaded: boolean;
   duration: number;
-  error?: string;
   muted: boolean;
   volume: number;
   solo: boolean;
@@ -20,22 +25,43 @@ export interface AudioEngineCallbacks {
   onTimeUpdate?: (currentTime: number) => void;
   onPlayStateChange?: (isPlaying: boolean) => void;
   onError?: (error: Error) => void;
-  onLoadProgress?: (progress: number) => void;
 }
+
+interface EngineStem extends StemData {
+  gain: GainNode;
+  source: AudioBufferSourceNode | null;
+}
+
+// Sources are scheduled this far ahead, so all of them are queued before the first one starts
+const START_LEAD_SECONDS = 0.05;
+// Gain changes ramp over about this time constant, which avoids clicks
+const GAIN_RAMP_SECONDS = 0.015;
+const TIME_UPDATE_MS = 100;
 
 const toError = (reason: unknown): Error =>
   reason instanceof Error ? reason : new Error(String(reason));
 
+// Old Safari (webkitAudioContext) has only the callback form of decodeAudioData
+const decodeAudio = (context: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> =>
+  new Promise((resolve, reject) => {
+    const result = context.decodeAudioData(data, resolve, reject) as Promise<AudioBuffer> | undefined;
+    // A modern context also returns a promise; the first settlement wins
+    result?.then(resolve, reject);
+  });
+
 export class AudioEngine {
   private audioContext: AudioContext | null = null;
-  private audioContextPromise: Promise<void> | null = null;
-  private stems = new Map<string, StemData>();
+  private masterGain: GainNode | null = null;
+  private stems = new Map<string, EngineStem>();
   private isPlaying = false;
+  // Position in the song. While playing it is derived from the context clock; see getPosition()
   private currentTime = 0;
   private duration = 0;
   private masterVolume = 0.8;
   private soloedStem: string | null = null;
-  private syncThreshold = 0.1; // seconds
+  // Context time and song position at which the running sources started
+  private startContextTime = 0;
+  private startOffset = 0;
   private updateInterval: ReturnType<typeof setInterval> | null = null;
   private callbacks: AudioEngineCallbacks = {};
   // Changes on each play() and pause(), so a play() that is still starting can tell that it was replaced
@@ -43,152 +69,111 @@ export class AudioEngine {
 
   constructor(callbacks: AudioEngineCallbacks = {}) {
     this.callbacks = callbacks;
-    this.audioContextPromise = this.initializeAudioContext();
-  }
 
-  private async initializeAudioContext(): Promise<void> {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      this.audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
-
-      if (this.audioContext.state === 'suspended') {
-        await this.audioContext.resume();
+      const ContextClass: typeof AudioContext | undefined =
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        window.AudioContext || (window as any).webkitAudioContext;
+      if (!ContextClass) {
+        throw new Error('This browser does not support the Web Audio API');
       }
-    } catch (error) {
-      this.callbacks.onError?.(error as Error);
-    }
-  }
 
-  /**
-   * Ensures AudioContext is initialized before performing audio operations
-   */
-  private async ensureAudioContext(): Promise<void> {
-    if (this.audioContextPromise) {
-      await this.audioContextPromise;
+      // iOS plays Web Audio in the "ambient" session, which the silent switch mutes.
+      // The "playback" session behaves like a media element. Available from iOS 17.
+      const audioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      if (audioSession) {
+        audioSession.type = 'playback';
+      }
+
+      this.audioContext = new ContextClass();
+      this.masterGain = this.audioContext.createGain();
+      this.masterGain.gain.value = this.masterVolume;
+      this.masterGain.connect(this.audioContext.destination);
+
+      // The system can stop the context, for example for a phone call on iOS. The context
+      // clock stops with it, so pause: the position is kept and Play resumes from it.
+      const context = this.audioContext;
+      context.onstatechange = () => {
+        if (this.audioContext === context && this.isPlaying && context.state !== 'running') {
+          this.pause();
+        }
+      };
+    } catch (error) {
+      this.audioContext = null;
+      this.masterGain = null;
+      this.callbacks.onError?.(toError(error));
     }
   }
 
   async loadStem(id: string, file: File): Promise<StemData> {
-    // Ensure AudioContext is ready before loading
-    await this.ensureAudioContext();
+    const context = this.audioContext;
+    const masterGain = this.masterGain;
+    if (!context || !masterGain) {
+      throw new Error(`Failed to load audio: ${file.name}`);
+    }
 
+    let buffer: AudioBuffer;
     try {
-      const audio = new Audio();
-      const url = URL.createObjectURL(file);
-      audio.src = url;
-      audio.preload = 'metadata';
-      
-      const stem: StemData = {
-        id,
-        name: file.name.replace(/\.[^/.]+$/, ''),
-        file,
-        audio,
-        loaded: false,
-        duration: 0,
-        muted: false,
-        volume: 100,
-        solo: false
-      };
-
-      this.stems.set(id, stem);
-
-      // Wait for metadata to load
-      await new Promise<void>((resolve, reject) => {
-        const onLoadedMetadata = () => {
-          stem.loaded = true;
-          stem.duration = audio.duration;
-          this.duration = Math.max(this.duration, audio.duration);
-          audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-          audio.removeEventListener('error', onError);
-          resolve();
-        };
-
-        const onError = () => {
-          const error = new Error(`Failed to load audio: ${file.name}`);
-          stem.error = error.message;
-          audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-          audio.removeEventListener('error', onError);
-          reject(error);
-        };
-
-        audio.addEventListener('loadedmetadata', onLoadedMetadata);
-        audio.addEventListener('error', onError);
-      });
-
-      // Attached after the load, so a load failure is reported once, by the rejected promise
-      this.setupAudioEventListeners(stem);
-
-      return stem;
+      // Decoding works while the context is suspended, so no user gesture is needed here
+      buffer = await decodeAudio(context, await file.arrayBuffer());
     } catch (error) {
       console.error(`Failed to load stem ${id}:`, error);
-      const failed = this.stems.get(id);
-      if (failed) {
-        URL.revokeObjectURL(failed.audio.src);
-        this.stems.delete(id);
-      }
-      throw error;
+      throw new Error(`Failed to load audio: ${file.name}`);
     }
-  }
 
-  private setupAudioEventListeners(stem: StemData) {
-    const { audio } = stem;
-    
-    audio.addEventListener('ended', () => {
-      // Stems can differ in length: playback ends when the last one ends
-      if (this.isPlaying && this.allStemsEnded()) {
-        this.handlePlaybackEnd();
-      }
-    });
-    
-    audio.addEventListener('error', (event) => {
-      console.error(`Audio error for stem ${stem.id}:`, event);
-      stem.error = 'Audio playback error';
-      this.callbacks.onError?.(new Error(stem.error));
-    });
+    // destroy() ran while the file was decoding
+    if (this.audioContext !== context) {
+      throw new Error(`Failed to load audio: ${file.name}`);
+    }
+
+    const gain = context.createGain();
+    gain.connect(masterGain);
+
+    const stem: EngineStem = {
+      id,
+      name: file.name.replace(/\.[^/.]+$/, ''),
+      file,
+      buffer,
+      loaded: true,
+      duration: buffer.duration,
+      muted: false,
+      volume: 100,
+      solo: false,
+      gain,
+      source: null
+    };
+
+    this.stems.set(id, stem);
+    this.duration = Math.max(this.duration, stem.duration);
+    this.applyStemGain(stem, false);
+
+    return stem;
   }
 
   async play() {
+    const context = this.audioContext;
+    if (!context) return;
+
     const request = ++this.playRequest;
 
     try {
-      await this.resumeAudioContext();
-      // pause() or a newer play() ran while the context resumed
-      if (request !== this.playRequest) return;
-
-      const playable = this.getLoadedStems();
-      if (playable.length === 0) return;
+      if (context.state !== 'running') {
+        await context.resume();
+      }
+      // pause(), destroy() or a newer play() ran while the context resumed
+      if (request !== this.playRequest || this.audioContext !== context) return;
+      if (this.isPlaying || this.stems.size === 0) return;
 
       if (this.currentTime >= this.duration) {
-        this.seek(0);
+        this.currentTime = 0;
       }
-      this.synchronizeStems();
 
+      this.startSources(this.currentTime);
       this.isPlaying = true;
       this.startTimeUpdates();
+
+      this.callbacks.onTimeUpdate?.(this.currentTime);
       this.callbacks.onPlayStateChange?.(true);
-
-      const results = await Promise.allSettled(
-        playable
-          .filter(stem => this.currentTime < stem.duration)
-          .map(stem => stem.audio.play())
-      );
-      // A pause() during the start rejects these promises; that is not an error
-      if (request !== this.playRequest) return;
-
-      const failures = results.filter(
-        (result): result is PromiseRejectedResult => result.status === 'rejected'
-      );
-      if (failures.length === 0) return;
-
-      console.error('Failed to play audio:', failures.map(failure => failure.reason));
-      if (failures.length === results.length) {
-        this.pause();
-        this.callbacks.onError?.(toError(failures[0].reason));
-      } else {
-        this.callbacks.onError?.(
-          new Error(`${failures.length} of ${results.length} stems could not play`)
-        );
-      }
     } catch (error) {
       console.error('Failed to play audio:', error);
       if (request === this.playRequest) {
@@ -201,15 +186,17 @@ export class AudioEngine {
   pause() {
     this.playRequest++;
 
-    for (const stem of this.getLoadedStems()) {
-      stem.audio.pause();
+    const wasPlaying = this.isPlaying;
+    if (wasPlaying) {
+      this.currentTime = this.getPosition();
     }
 
-    const wasPlaying = this.isPlaying;
+    this.stopSources();
     this.isPlaying = false;
     this.stopTimeUpdates();
 
     if (wasPlaying) {
+      this.callbacks.onTimeUpdate?.(this.currentTime);
       this.callbacks.onPlayStateChange?.(false);
     }
   }
@@ -221,16 +208,11 @@ export class AudioEngine {
 
   seek(time: number) {
     this.currentTime = Math.max(0, Math.min(time, this.duration));
-    
-    for (const stem of this.getLoadedStems()) {
-      stem.audio.currentTime = Math.min(this.currentTime, stem.duration);
 
-      // A shorter stem that ended stays paused; start it again after a seek back into its range
-      if (this.isPlaying && stem.audio.paused && this.currentTime < stem.duration) {
-        stem.audio.play().catch(() => {
-          // Reported by the next play() if it persists
-        });
-      }
+    if (this.isPlaying) {
+      // A running source cannot move: replace all sources at the new position
+      this.stopSources();
+      this.startSources(this.currentTime);
     }
 
     this.callbacks.onTimeUpdate?.(this.currentTime);
@@ -238,35 +220,32 @@ export class AudioEngine {
 
   setMasterVolume(volume: number) {
     this.masterVolume = Math.max(0, Math.min(1, volume / 100));
-    this.updateAllVolumes();
+    if (this.audioContext && this.masterGain) {
+      this.setGain(this.masterGain, this.masterVolume, true);
+    }
   }
 
   setStemVolume(stemId: string, volume: number) {
     const stem = this.stems.get(stemId);
     if (stem) {
       stem.volume = Math.max(0, Math.min(100, volume));
-      this.updateStemVolume(stem);
+      this.applyStemGain(stem);
     }
   }
 
   setStemMuted(stemId: string, muted: boolean) {
     const stem = this.stems.get(stemId);
-    if (stem) {
-      stem.muted = muted;
-      // If muting this track, turn off solo
-      if (muted && stem.solo) {
-        stem.solo = false;
-        // If this was the soloed stem, clear the solo state
-        if (this.soloedStem === stemId) {
-          this.soloedStem = null;
-          // Restore original mute states for all stems
-          for (const otherStem of this.stems.values()) {
-            otherStem.audio.muted = otherStem.muted;
-          }
-        }
+    if (!stem) return;
+
+    stem.muted = muted;
+    // Muting the soloed stem ends the solo
+    if (muted && stem.solo) {
+      stem.solo = false;
+      if (this.soloedStem === stemId) {
+        this.soloedStem = null;
       }
-      this.updateStemVolume(stem);
     }
+    this.applyAllStemGains();
   }
 
   setStemSolo(stemId: string, solo: boolean) {
@@ -274,77 +253,106 @@ export class AudioEngine {
     if (!stem) return;
 
     if (solo) {
-      // If soloing this track, turn off mute
+      // Soloing a muted stem unmutes it; only one stem is soloed at a time
       stem.muted = false;
-
+      for (const other of this.stems.values()) {
+        other.solo = other.id === stemId;
+      }
       this.soloedStem = stemId;
-      // Mute all other stems and turn off their solo state
-      for (const [id, otherStem] of this.stems) {
-        if (id !== stemId) {
-          otherStem.audio.muted = true;
-          otherStem.solo = false; // Turn off solo for other stems
-        }
-      }
-      stem.audio.muted = false;
-      stem.solo = true;
     } else {
-      this.soloedStem = null;
-      // Restore original mute states
-      for (const otherStem of this.stems.values()) {
-        otherStem.audio.muted = otherStem.muted;
-      }
       stem.solo = false;
-    }
-  }
-
-  private updateStemVolume(stem: StemData) {
-    if (stem.audio) {
-      stem.audio.volume = (stem.volume / 100) * this.masterVolume;
-      // Respect solo state: if a stem is soloed, mute all others regardless of their muted state
-      if (this.soloedStem !== null) {
-        stem.audio.muted = stem.id !== this.soloedStem;
-      } else {
-        stem.audio.muted = stem.muted;
+      if (this.soloedStem === stemId) {
+        this.soloedStem = null;
       }
     }
+    this.applyAllStemGains();
   }
 
-  private updateAllVolumes() {
+  private isAudible(stem: EngineStem): boolean {
+    return this.soloedStem !== null ? stem.id === this.soloedStem : !stem.muted;
+  }
+
+  private applyStemGain(stem: EngineStem, ramp = true) {
+    this.setGain(stem.gain, this.isAudible(stem) ? stem.volume / 100 : 0, ramp);
+  }
+
+  private applyAllStemGains() {
     for (const stem of this.stems.values()) {
-      this.updateStemVolume(stem);
+      this.applyStemGain(stem);
     }
   }
 
-  private async resumeAudioContext() {
-    if (this.audioContext && this.audioContext.state === 'suspended') {
-      await this.audioContext.resume();
+  private setGain(node: GainNode, value: number, ramp: boolean) {
+    const context = this.audioContext;
+    if (!context) return;
+
+    if (ramp) {
+      node.gain.setTargetAtTime(value, context.currentTime, GAIN_RAMP_SECONDS);
+    } else {
+      node.gain.value = value;
     }
   }
 
-  private synchronizeStems() {
+  /** Starts one source per stem at the same context time, from the given song position. */
+  private startSources(offset: number) {
+    const context = this.audioContext;
+    if (!context) return;
+
+    const startAt = context.currentTime + START_LEAD_SECONDS;
+
     for (const stem of this.stems.values()) {
-      if (stem.loaded && stem.audio) {
-        const target = Math.min(this.currentTime, stem.duration);
-        const timeDiff = Math.abs(stem.audio.currentTime - target);
-        if (timeDiff > this.syncThreshold) {
-          stem.audio.currentTime = target;
-        }
+      // A shorter stem has nothing left to play at this position
+      if (offset >= stem.duration) continue;
+
+      const source = context.createBufferSource();
+      source.buffer = stem.buffer;
+      source.connect(stem.gain);
+      source.start(startAt, offset);
+      stem.source = source;
+    }
+
+    this.startContextTime = startAt;
+    this.startOffset = offset;
+  }
+
+  private stopSources() {
+    for (const stem of this.stems.values()) {
+      const { source } = stem;
+      if (!source) continue;
+
+      stem.source = null;
+      try {
+        source.stop();
+      } catch {
+        // Defensive: stop() throws only for a source that was never started
       }
+      source.disconnect();
     }
+  }
+
+  /** Song position, from the context clock while playing. */
+  private getPosition(): number {
+    if (!this.isPlaying || !this.audioContext) {
+      return this.currentTime;
+    }
+
+    // Before the scheduled start the elapsed time is negative
+    const elapsed = Math.max(0, this.audioContext.currentTime - this.startContextTime);
+    return Math.min(this.startOffset + elapsed, this.duration);
   }
 
   private startTimeUpdates() {
     this.stopTimeUpdates();
     this.updateInterval = setInterval(() => {
-      if (this.isPlaying) {
-        const playingStem = this.getFirstPlayingStem();
-        if (playingStem?.audio) {
-          this.currentTime = playingStem.audio.currentTime;
-          this.callbacks.onTimeUpdate?.(this.currentTime);
-          this.checkSynchronization();
-        }
+      if (!this.isPlaying) return;
+
+      this.currentTime = this.getPosition();
+      if (this.currentTime >= this.duration) {
+        this.handlePlaybackEnd();
+      } else {
+        this.callbacks.onTimeUpdate?.(this.currentTime);
       }
-    }, 100);
+    }, TIME_UPDATE_MS);
   }
 
   private stopTimeUpdates() {
@@ -354,58 +362,9 @@ export class AudioEngine {
     }
   }
 
-  private checkSynchronization() {
-    const playingStems = this.getPlayingStems();
-    if (playingStems.length > 1) {
-      const referenceStem = playingStems[0];
-      const referenceTime = referenceStem.audio.currentTime;
-      
-      for (let i = 1; i < playingStems.length; i++) {
-        const stem = playingStems[i];
-        const timeDiff = Math.abs(stem.audio.currentTime - referenceTime);
-        
-        if (timeDiff > this.syncThreshold) {
-          console.warn(`Stem ${stem.id} out of sync by ${timeDiff}s`);
-          stem.audio.currentTime = referenceTime;
-        }
-      }
-    }
-  }
-
-  // A stem at its own end is not a time reference. After a seek to its end the browser
-  // reports it as not paused for a moment, so `paused` alone is not enough.
-  private isRunning(stem: StemData): boolean {
-    const { audio } = stem;
-    return stem.loaded && !audio.paused && !audio.ended && audio.currentTime < stem.duration;
-  }
-
-  private getFirstPlayingStem(): StemData | null {
-    for (const stem of this.stems.values()) {
-      if (this.isRunning(stem)) {
-        return stem;
-      }
-    }
-    return null;
-  }
-
-  private getPlayingStems(): StemData[] {
-    return Array.from(this.stems.values()).filter(stem => this.isRunning(stem));
-  }
-
-  private getLoadedStems(): StemData[] {
-    return Array.from(this.stems.values()).filter(stem => stem.loaded && stem.audio);
-  }
-
-  // A stem counts as finished when it no longer runs: it ended, it never started, or it
-  // failed. `ended` alone can stay false for a stem that was set to its end while paused.
-  private allStemsEnded(): boolean {
-    return this.getLoadedStems().every(
-      ({ audio }) => audio.ended || audio.paused || Boolean(audio.error)
-    );
-  }
-
   private handlePlaybackEnd() {
     this.playRequest++;
+    this.stopSources();
     this.isPlaying = false;
     this.stopTimeUpdates();
     this.currentTime = this.duration;
@@ -415,7 +374,7 @@ export class AudioEngine {
 
   // Getters
   getCurrentTime(): number {
-    return this.currentTime;
+    return this.getPosition();
   }
 
   getDuration(): number {
@@ -437,18 +396,23 @@ export class AudioEngine {
   // Cleanup
   destroy() {
     this.pause();
-    this.stopTimeUpdates();
-    
+
     for (const stem of this.stems.values()) {
-      if (stem.audio.src.startsWith('blob:')) {
-        URL.revokeObjectURL(stem.audio.src);
-      }
+      stem.gain.disconnect();
     }
-    
     this.stems.clear();
-    
+    this.duration = 0;
+    this.currentTime = 0;
+    this.soloedStem = null;
+
+    this.masterGain?.disconnect();
+    this.masterGain = null;
+
     if (this.audioContext) {
-      this.audioContext.close();
+      this.audioContext.onstatechange = null;
+      this.audioContext.close().catch(() => {
+        // The context was already closed
+      });
       this.audioContext = null;
     }
   }
