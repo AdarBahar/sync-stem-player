@@ -87,7 +87,7 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
   const handleStemVolumeChange = useCallback((stemId: string, volume: number) => {
     const stem = stems.find(s => s.id === stemId);
     if (stem) {
-      analytics.stemVolumeChanged(stem.name, volume);
+      analytics.stemVolumeChanged(stem.id, stem.name, volume);
     }
     onStemVolumeChange(stemId, volume);
   }, [stems, onStemVolumeChange]);
@@ -166,6 +166,7 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
               <button
                 onClick={() => onSeek(0)}
                 title="Go to start (Home)"
+                aria-label="Go to start"
                 className="w-10 h-10 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center transition-colors duration-200"
               >
                 <SkipBack className="w-4 h-4 text-slate-400" />
@@ -174,6 +175,7 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
               <button
                 onClick={togglePlayPause}
                 title={isPlaying ? 'Pause (Space)' : 'Play (Space)'}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
                 className="w-14 h-14 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 rounded-xl flex items-center justify-center transition-all duration-200 transform hover:scale-105 shadow-2xl shadow-violet-500/25"
               >
                 {isPlaying ? (
@@ -186,6 +188,7 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
               <button
                 onClick={() => onSeek(duration)}
                 title="Go to end (End)"
+                aria-label="Go to end"
                 className="w-10 h-10 bg-slate-800 hover:bg-slate-700 rounded-lg flex items-center justify-center transition-colors duration-200"
               >
                 <SkipForward className="w-4 h-4 text-slate-400" />
@@ -227,6 +230,7 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
                   min="0"
                   max="100"
                   value={masterVolume}
+                  aria-label="Master volume"
                   onChange={(e) => handleMasterVolumeChange(parseInt(e.target.value))}
                   className="w-24 h-1.5 bg-slate-700 rounded-full appearance-none cursor-pointer volume-slider"
                 />

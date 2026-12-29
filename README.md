@@ -73,6 +73,10 @@ This project has been upgraded to use modern web technologies:
    npm run dev
    ```
 
+The "Try Demo Track" button needs four MP3 files that are not in the repository:
+`examples/demo-stems/Led Zeppelin - Ramble On - {bass,drums,other,vocals}.mp3`.
+Without them the button shows an error and the upload page stays.
+
 4. **Open in browser:**
    Navigate to `http://localhost:5173`
 
@@ -204,7 +208,6 @@ npm run build:mamp
 ## 📊 Performance
 
 - **Low Latency**: Minimal audio delay
-- **Efficient Memory**: Optimized for large files
 - **Smooth Playback**: No audio dropouts
 - **Sample-accurate sync**: all stems start on one Web Audio clock
 

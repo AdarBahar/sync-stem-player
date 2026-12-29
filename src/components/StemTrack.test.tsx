@@ -145,5 +145,26 @@ describe('StemTrack', () => {
     fireEvent.change(slider, { target: { value: '50' } });
     expect(onVolumeChange).toHaveBeenCalledWith('stem-1', 50);
   });
-});
 
+  it('should name its controls and expose the mute and solo state', () => {
+    const stem = createMockStem({ name: 'Bass', muted: true, solo: false });
+    render(
+      <StemTrack stem={stem} soloedStemId={null} onVolumeChange={vi.fn()} onMute={vi.fn()} onSolo={vi.fn()} />
+    );
+
+    expect(screen.getByRole('slider', { name: 'Bass volume' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mute Bass' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Solo Bass' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('should say in the mute label when the solo of another stem silences the track', () => {
+    const stem = createMockStem({ name: 'Bass', muted: false });
+    render(
+      <StemTrack stem={stem} soloedStemId="other-stem" onVolumeChange={vi.fn()} onMute={vi.fn()} onSolo={vi.fn()} />
+    );
+
+    const mute = screen.getByRole('button', { name: 'Mute Bass (silenced by solo)' });
+    expect(mute).toHaveAttribute('aria-pressed', 'false');
+    expect(mute).toHaveTextContent('Muted');
+  });
+});

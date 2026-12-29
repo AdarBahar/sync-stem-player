@@ -111,6 +111,7 @@ const StemTrack = memo(({ stem, soloedStemId, onVolumeChange, onMute, onSolo }: 
               min="0"
               max="100"
               value={stem.volume}
+              aria-label={`${stem.name} volume`}
               onChange={(e) => onVolumeChange(stem.id, parseInt(e.target.value))}
               className="w-20 h-1.5 bg-slate-800 rounded-full appearance-none cursor-pointer volume-slider"
             />
@@ -124,6 +125,9 @@ const StemTrack = memo(({ stem, soloedStemId, onVolumeChange, onMute, onSolo }: 
         <div className="flex items-center gap-2 flex-shrink-0">
           <button
             onClick={() => onMute(stem.id)}
+            aria-pressed={stem.muted}
+            // The visible text says "Muted" also when another stem's solo silences this one
+            aria-label={isEffectivelyMuted && !stem.muted ? `Mute ${stem.name} (silenced by solo)` : `Mute ${stem.name}`}
             className={`px-3 py-1.5 rounded-lg font-medium transition-all duration-200 text-xs ${
               isEffectivelyMuted
                 ? 'bg-red-600 hover:bg-red-500 text-white shadow-lg shadow-red-500/25'
@@ -142,6 +146,8 @@ const StemTrack = memo(({ stem, soloedStemId, onVolumeChange, onMute, onSolo }: 
           
           <button
             onClick={() => onSolo(stem.id)}
+            aria-pressed={stem.solo}
+            aria-label={`Solo ${stem.name}`}
             className={`px-3 py-1.5 rounded-lg font-medium transition-all duration-200 text-xs ${
               stem.solo 
                 ? 'bg-yellow-600 hover:bg-yellow-500 text-white shadow-lg shadow-yellow-500/25' 

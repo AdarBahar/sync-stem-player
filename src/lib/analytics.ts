@@ -47,6 +47,12 @@ const trackSettled = (
   pending.set(key, { timer: setTimeout(() => send(key), SETTLE_MS), event, properties: merged });
 };
 
+// Hand the waiting events to the analytics script before the page goes away.
+// Whether that script still uploads them from a closing page is up to it.
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => analytics.flush());
+}
+
 export const analytics = {
   /** Sends the events that still wait for their control to settle. */
   flush() {
@@ -92,8 +98,9 @@ export const analytics = {
     this.track('Stem Soloed', { stem_name: stemName, soloed });
   },
 
-  stemVolumeChanged(stemName: string, volume: number) {
-    trackSettled(`stem-volume:${stemName}`, 'Stem Volume Changed', { stem_name: stemName, volume });
+  stemVolumeChanged(stemId: string, stemName: string, volume: number) {
+    // Keyed by id: two stems can have the same name
+    trackSettled(`stem-volume:${stemId}`, 'Stem Volume Changed', { stem_name: stemName, volume });
   },
 
   masterVolumeChanged(volume: number) {

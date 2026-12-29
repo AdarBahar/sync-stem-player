@@ -18,7 +18,7 @@ describe('analytics', () => {
 
   it('should send one volume event for a slider drag, with the last value', () => {
     for (const volume of [80, 70, 60, 50]) {
-      analytics.stemVolumeChanged('bass', volume);
+      analytics.stemVolumeChanged('stem-1', 'bass', volume);
     }
     expect(track).not.toHaveBeenCalled();
 
@@ -29,8 +29,9 @@ describe('analytics', () => {
   });
 
   it('should keep events of different stems apart', () => {
-    analytics.stemVolumeChanged('bass', 40);
-    analytics.stemVolumeChanged('drums', 90);
+    // Two stems can have the same name, for example bass.mp3 and bass.wav
+    analytics.stemVolumeChanged('stem-1', 'bass', 40);
+    analytics.stemVolumeChanged('stem-2', 'bass', 90);
     vi.advanceTimersByTime(500);
 
     expect(track).toHaveBeenCalledTimes(2);
@@ -44,6 +45,14 @@ describe('analytics', () => {
 
     expect(track).toHaveBeenCalledTimes(1);
     expect(track).toHaveBeenCalledWith('Seeked', { from_time: 10, to_time: 60, duration: 100 });
+  });
+
+  it('should send waiting events when the page is hidden', () => {
+    analytics.masterVolumeChanged(30);
+
+    window.dispatchEvent(new Event('pagehide'));
+
+    expect(track).toHaveBeenCalledWith('Master Volume Changed', { volume: 30 });
   });
 
   it('should send waiting events before the back event', () => {
