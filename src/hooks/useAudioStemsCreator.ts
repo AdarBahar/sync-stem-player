@@ -26,12 +26,33 @@ const DEMO_FILE_PATHS = [
   'examples/demo-stems/Led Zeppelin - Ramble On - vocals.mp3'
 ];
 
+const demoFileName = (path: string, index: number) =>
+  path.split('/').pop() || `demo-${index}.mp3`;
+
 const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
   const { onError, onSuccess } = options;
   const [stems, setStems] = useState<Stem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
+  // The playback time changes ten times a second. It is kept outside React state, so only
+  // the components that subscribe to it (the seek bar) render on each tick.
+  const currentTimeRef = useRef(0);
+  const timeListenersRef = useRef(new Set<() => void>());
+
+  const setCurrentTime = useCallback((time: number) => {
+    if (currentTimeRef.current === time) return;
+    currentTimeRef.current = time;
+    timeListenersRef.current.forEach(listener => listener());
+  }, []);
+
+  const getCurrentTime = useCallback(() => currentTimeRef.current, []);
+
+  const subscribeToTime = useCallback((listener: () => void) => {
+    timeListenersRef.current.add(listener);
+    return () => {
+      timeListenersRef.current.delete(listener);
+    };
+  }, []);
   const [duration, setDuration] = useState(0);
   const audioEngineRef = useRef<AudioEngine | null>(null);
   const onErrorRef = useRef(onError);
@@ -58,7 +79,7 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
       });
     }
     return audioEngineRef.current;
-  }, []);
+  }, [setCurrentTime]);
 
   const getInstrumentFromFileName = (fileName: string): { instrument: string; color: string; icon: string } => {
     const name = fileName.toLowerCase();
@@ -99,19 +120,20 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
     setIsLoading(true);
 
     try {
+      // Load all files at the same time; the results keep the order of the files
+      const results = await Promise.allSettled(
+        files.map(file => engine.loadStem(`${Date.now()}-${Math.random()}`, file))
+      );
+
       const newStems: Stem[] = [];
       const failedFiles: string[] = [];
-
-      for (const file of files) {
-        try {
-          const stemId = `${Date.now()}-${Math.random()}`;
-          const stemData = await engine.loadStem(stemId, file);
-          const stem = convertStemDataToStem(stemData);
-          newStems.push(stem);
-        } catch {
-          failedFiles.push(file.name);
+      results.forEach((result, index) => {
+        if (result.status === 'fulfilled') {
+          newStems.push(convertStemDataToStem(result.value));
+        } else {
+          failedFiles.push(files[index].name);
         }
-      }
+      });
 
       if (failedFiles.length > 0) {
         onError?.(`Failed to load: ${failedFiles.join(', ')}`);
@@ -138,25 +160,30 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
     setIsLoading(true);
 
     try {
-      const newStems: Stem[] = [];
-      const failedFiles: string[] = [];
-
-      for (let i = 0; i < DEMO_FILE_PATHS.length; i++) {
-        const fileName = DEMO_FILE_PATHS[i].split('/').pop() || `demo-${i}.mp3`;
-        try {
-          const response = await fetch(DEMO_FILE_PATHS[i]);
+      // Request and load all demo files at the same time.
+      // 'missing' is an absent optional file; a rejected promise is a file that failed to load.
+      const results = await Promise.allSettled(
+        DEMO_FILE_PATHS.map(async (path, i) => {
+          const response = await fetch(path);
           const contentType = response.headers.get('content-type') ?? '';
           // A server with an SPA fallback answers 200 with index.html for a missing file
-          if (!response.ok || contentType.includes('text/html')) continue;
+          if (!response.ok || contentType.includes('text/html')) return 'missing' as const;
 
           const blob = await response.blob();
-          const file = new File([blob], fileName, { type: 'audio/mpeg' });
-          const stemData = await engine.loadStem(`demo-${i}`, file);
-          newStems.push(convertStemDataToStem(stemData));
-        } catch {
-          failedFiles.push(fileName);
+          const file = new File([blob], demoFileName(path, i), { type: 'audio/mpeg' });
+          return engine.loadStem(`demo-${i}`, file);
+        })
+      );
+
+      const newStems: Stem[] = [];
+      const failedFiles: string[] = [];
+      results.forEach((result, i) => {
+        if (result.status === 'rejected') {
+          failedFiles.push(demoFileName(DEMO_FILE_PATHS[i], i));
+        } else if (result.value !== 'missing') {
+          newStems.push(convertStemDataToStem(result.value));
         }
-      }
+      });
 
       if (newStems.length > 0) {
         if (failedFiles.length > 0) {
@@ -187,7 +214,7 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
     setCurrentTime(0);
     setDuration(0);
     setIsPlaying(false);
-  }, []);
+  }, [setCurrentTime]);
 
   // Audio control methods
   const play = useCallback(() => {
@@ -245,7 +272,8 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
     stems,
     isLoading,
     isPlaying,
-    currentTime,
+    getCurrentTime,
+    subscribeToTime,
     duration,
     createStemsFromFiles,
     createDemoStems,
