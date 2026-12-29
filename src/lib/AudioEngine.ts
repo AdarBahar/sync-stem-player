@@ -41,6 +41,14 @@ const TIME_UPDATE_MS = 100;
 const toError = (reason: unknown): Error =>
   reason instanceof Error ? reason : new Error(String(reason));
 
+// Old Safari (webkitAudioContext) has only the callback form of decodeAudioData
+const decodeAudio = (context: AudioContext, data: ArrayBuffer): Promise<AudioBuffer> =>
+  new Promise((resolve, reject) => {
+    const result = context.decodeAudioData(data, resolve, reject) as Promise<AudioBuffer> | undefined;
+    // A modern context also returns a promise; the first settlement wins
+    result?.then(resolve, reject);
+  });
+
 export class AudioEngine {
   private audioContext: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -68,6 +76,13 @@ export class AudioEngine {
         window.AudioContext || (window as any).webkitAudioContext;
       if (!ContextClass) {
         throw new Error('This browser does not support the Web Audio API');
+      }
+
+      // iOS plays Web Audio in the "ambient" session, which the silent switch mutes.
+      // The "playback" session behaves like a media element. Available from iOS 17.
+      const audioSession = (navigator as Navigator & { audioSession?: { type: string } }).audioSession;
+      if (audioSession) {
+        audioSession.type = 'playback';
       }
 
       this.audioContext = new ContextClass();
@@ -100,7 +115,7 @@ export class AudioEngine {
     let buffer: AudioBuffer;
     try {
       // Decoding works while the context is suspended, so no user gesture is needed here
-      buffer = await context.decodeAudioData(await file.arrayBuffer());
+      buffer = await decodeAudio(context, await file.arrayBuffer());
     } catch (error) {
       console.error(`Failed to load stem ${id}:`, error);
       throw new Error(`Failed to load audio: ${file.name}`);
@@ -309,7 +324,7 @@ export class AudioEngine {
       try {
         source.stop();
       } catch {
-        // The source already stopped by itself at the end of its buffer
+        // Defensive: stop() throws only for a source that was never started
       }
       source.disconnect();
     }

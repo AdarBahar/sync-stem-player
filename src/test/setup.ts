@@ -91,12 +91,21 @@ class MockAudioContext {
     return source;
   }
 
-  async decodeAudioData(data: ArrayBuffer) {
+  // Supports the promise form and the callback form, like a real context
+  async decodeAudioData(
+    data: ArrayBuffer,
+    onSuccess?: (buffer: { duration: number }) => void,
+    onError?: (error: Error) => void
+  ) {
     const match = /^duration:(\d+(?:\.\d+)?)$/.exec(new TextDecoder().decode(data));
     if (!match) {
-      throw new Error('Unable to decode audio data');
+      const error = new Error('Unable to decode audio data');
+      onError?.(error);
+      throw error;
     }
-    return { duration: Number(match[1]) };
+    const buffer = { duration: Number(match[1]) };
+    onSuccess?.(buffer);
+    return buffer;
   }
 }
 

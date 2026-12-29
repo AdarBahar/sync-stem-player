@@ -160,7 +160,7 @@ npm run build:mamp
 
 - ✅ Chrome 60+
 - ✅ Firefox 55+
-- ✅ Safari 11+
+- ✅ Safari 14.1+
 - ✅ Edge 79+
 - ✅ Mobile browsers (iOS Safari, Chrome Mobile)
 
@@ -206,7 +206,7 @@ npm run build:mamp
 - **Low Latency**: Minimal audio delay
 - **Efficient Memory**: Optimized for large files
 - **Smooth Playback**: No audio dropouts
-- **Fast Loading**: Progressive audio streaming
+- **Sample-accurate sync**: all stems start on one Web Audio clock
 
 ## 🔒 Security & Privacy
 
@@ -244,7 +244,8 @@ See [SECURITY.md](SECURITY.md) for detailed security information.
 - **Vite**: Fast build tool and development server
 - **Tailwind CSS**: Utility-first CSS framework
 - **Web Audio API**: Advanced audio processing
-- **HTML5 Audio**: Native browser audio support
+- **Web Audio API**: stems are decoded to memory (about 21 MB per stereo minute per stem)
+- **iOS**: sound with the silent switch on needs iOS 17 or later
 - **ESLint**: Code quality and consistency
 - **PostCSS**: Advanced CSS processing
 

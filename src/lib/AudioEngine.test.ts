@@ -49,6 +49,21 @@ describe('AudioEngine', () => {
       expect(context.gains[0].connect).toHaveBeenCalledWith(context.destination);
     });
 
+    it('should ask for the playback audio session before the context exists', () => {
+      const audioSession = { type: 'auto' };
+      Object.defineProperty(navigator, 'audioSession', { value: audioSession, configurable: true });
+      try {
+        const before = MockAudioContext.instances.length;
+        const withSession = new AudioEngine();
+
+        expect(audioSession.type).toBe('playback');
+        expect(MockAudioContext.instances).toHaveLength(before + 1);
+        withSession.destroy();
+      } finally {
+        delete (navigator as { audioSession?: unknown }).audioSession;
+      }
+    });
+
     it('should report an error when the browser has no Web Audio API', async () => {
       vi.stubGlobal('AudioContext', undefined);
       vi.stubGlobal('webkitAudioContext', undefined);
@@ -100,6 +115,20 @@ describe('AudioEngine', () => {
       expect(engine.getDuration()).toBe(0);
       // The rejected promise is the one report of the failure
       expect(mockCallbacks.onError).not.toHaveBeenCalled();
+    });
+
+    it('should decode with a context that has only the callback form', async () => {
+      const decode = vi.spyOn(context, 'decodeAudioData').mockImplementation(
+        ((_data: ArrayBuffer, onSuccess?: (buffer: { duration: number }) => void) => {
+          onSuccess?.({ duration: 42 });
+          return undefined;
+        }) as unknown as typeof context.decodeAudioData
+      );
+
+      const stem = await load('old-safari', 10);
+
+      expect(stem.duration).toBe(42);
+      decode.mockRestore();
     });
 
     it('should reject a load that finishes after destroy', async () => {
