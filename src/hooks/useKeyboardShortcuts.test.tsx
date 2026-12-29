@@ -6,7 +6,7 @@ const setup = (isPlaying = false) => {
   const handlers = { onPlay: vi.fn(), onPause: vi.fn(), onSeek: vi.fn() };
 
   const Harness = () => {
-    useKeyboardShortcuts({ isPlaying, currentTime: 50, duration: 100, ...handlers });
+    useKeyboardShortcuts({ isPlaying, getCurrentTime: () => 50, duration: 100, ...handlers });
     return (
       <div>
         <input type="range" data-testid="slider" />
