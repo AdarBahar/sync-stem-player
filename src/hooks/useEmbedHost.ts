@@ -42,6 +42,8 @@ export const isEmbedded = () =>
 const post = (message: Record<string, unknown>) =>
   window.parent.postMessage(message, window.location.origin);
 
+const ignoreDrop = (event: Event) => event.preventDefault();
+
 /** Returns the reason to refuse the stems, or null. */
 const findProblem = (stems: unknown): string | null => {
   if (!Array.isArray(stems) || stems.length === 0 || stems.length > MAX_STEMS) {
@@ -91,6 +93,9 @@ const useEmbedHost = ({ enabled, isPlaying, onLoad, onPause }: EmbedHostOptions)
     };
 
     window.addEventListener('message', handleMessage);
+    // There is no upload page here, and the browser would open a dropped file
+    window.addEventListener('dragover', ignoreDrop);
+    window.addEventListener('drop', ignoreDrop);
     const observer = new ResizeObserver(() =>
       post({ type: 'stem-player:size', height: document.getElementById('root')?.offsetHeight ?? 0 })
     );
@@ -100,6 +105,8 @@ const useEmbedHost = ({ enabled, isPlaying, onLoad, onPause }: EmbedHostOptions)
 
     return () => {
       window.removeEventListener('message', handleMessage);
+      window.removeEventListener('dragover', ignoreDrop);
+      window.removeEventListener('drop', ignoreDrop);
       observer.disconnect();
     };
   }, [enabled]);

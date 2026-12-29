@@ -108,6 +108,15 @@ describe('useEmbedHost', () => {
     expect(sent('stem-player:error')).toHaveLength(0);
   });
 
+  it('does not let the browser open a dropped file', () => {
+    render(<App />);
+    for (const type of ['dragover', 'drop']) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      document.body.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+  });
+
   it('is off without ?embed', async () => {
     window.history.replaceState(null, '', '/');
     render(<App />);
