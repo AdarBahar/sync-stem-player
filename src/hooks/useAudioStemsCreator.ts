@@ -6,7 +6,6 @@ export interface Stem {
   name: string;
   instrument: string;
   file: File | string;
-  audio: HTMLAudioElement;
   volume: number;
   muted: boolean;
   solo: boolean;
@@ -106,7 +105,6 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
       name: stemData.name,
       instrument,
       file: stemData.file,
-      audio: stemData.audio,
       volume: stemData.volume,
       muted: stemData.muted,
       solo: stemData.solo,
