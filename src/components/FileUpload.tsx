@@ -2,18 +2,13 @@ import { useCallback } from 'react';
 import { Upload, Music, FileAudio, AudioWaveform as Waveform, Headphones, Sparkles } from 'lucide-react';
 import Footer from './Footer';
 import { analytics } from '../lib/analytics';
+import { isAudioFile } from '../lib/audioFiles';
 
 interface FileUploadProps {
   onFilesSelected: (files: File[]) => void;
   onPlayDemo: () => void;
   onFilesRejected?: (message: string) => void;
 }
-
-// Some systems give FLAC, AIFF and other audio files an empty MIME type
-const AUDIO_EXTENSION = /\.(mp3|wav|flac|m4a|aac|ogg|oga|opus|aif|aiff|webm)$/i;
-
-const isAudioFile = (file: File) =>
-  file.type.startsWith('audio/') || (file.type === '' && AUDIO_EXTENSION.test(file.name));
 
 const FileUpload: React.FC<FileUploadProps> = ({ onFilesSelected, onPlayDemo, onFilesRejected }) => {
   const handleDragOver = useCallback((e: React.DragEvent) => {

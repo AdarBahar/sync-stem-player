@@ -118,6 +118,22 @@ npm run build:mamp
 # Access at http://localhost:8888/sync-stem-player-ui/
 ```
 
+## 🧩 Show the Player in Another Page
+
+A page of the same origin can show the player in an iframe and load stems into it. Open
+`index.html?embed`. The player then has no upload page, header and footer.
+
+1. Wait for the message `{ type: 'stem-player:ready' }` from the iframe.
+2. Send `{ type: 'stem-player:load', id, stems: [{ instrument, file }] }` with `postMessage`.
+   `file` is a `File`. `instrument` is `vocals`, `drums`, `bass`, `guitar`, `piano` or `other`.
+   Use a new `id` for each load.
+3. The player answers with `{ type: 'stem-player:loaded', id, count }` or
+   `{ type: 'stem-player:error', id, message }`. The user starts the playback.
+
+`src/hooks/useEmbedHost.ts` lists all messages. Messages from another origin are ignored, and
+without `?embed` the player ignores all messages. The Nginx configuration in this repository
+sends `X-Frame-Options: DENY`, so change that header on the server that shows the iframe.
+
 ## 📁 Supported File Formats
 
 - **MP3** - Most common, good compression
