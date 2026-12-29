@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
 import useAudioStemsCreator from './useAudioStemsCreator';
-import { createAudioFile } from '../test/setup';
+import { MockAudioContext, createAudioFile } from '../test/setup';
 
 describe('useAudioStemsCreator', () => {
   beforeEach(() => {
@@ -135,7 +135,8 @@ describe('useAudioStemsCreator', () => {
     it('should skip an HTML fallback page served in place of a demo file', async () => {
       const onError = vi.fn();
       const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-        new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } })
+        // The body would decode: only the content type marks it as the fallback page
+        new Response('duration:10', { status: 200, headers: { 'content-type': 'text/html' } })
       );
 
       const { result } = renderHook(() => useAudioStemsCreator({ onError }));
@@ -189,6 +190,61 @@ describe('useAudioStemsCreator', () => {
 
       return hook;
     };
+
+    it('should load files in parallel and keep their order', async () => {
+      // Decodes that the test finishes by hand, to see how many run at once
+      const pending: Array<(buffer: { duration: number }) => void> = [];
+      const decode = vi.spyOn(MockAudioContext.prototype, 'decodeAudioData').mockImplementation(
+        () => new Promise<{ duration: number }>(resolve => { pending.push(resolve); })
+      );
+      const { result } = renderHook(() => useAudioStemsCreator());
+
+      let loading: Promise<unknown> = Promise.resolve();
+      act(() => {
+        loading = result.current.createStemsFromFiles([
+          createAudioFile('song-bass.mp3', 100),
+          createAudioFile('song-drums.mp3', 100),
+        ]);
+      });
+
+      // Both decodes started before either finished
+      await waitFor(() => expect(pending).toHaveLength(2));
+      // Finish in reverse order; the stems must keep the order of the files
+      pending[1]({ duration: 100 });
+      pending[0]({ duration: 100 });
+      await act(async () => {
+        await loading;
+      });
+
+      expect(result.current.stems.map(stem => stem.instrument)).toEqual(['bass', 'drums']);
+      decode.mockRestore();
+    });
+
+    it('should load the four demo files in parallel', async () => {
+      const pending: Array<(buffer: { duration: number }) => void> = [];
+      const decode = vi.spyOn(MockAudioContext.prototype, 'decodeAudioData').mockImplementation(
+        () => new Promise<{ duration: number }>(resolve => { pending.push(resolve); })
+      );
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        new Response('duration:100', { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+      );
+      const { result } = renderHook(() => useAudioStemsCreator());
+
+      let loading: Promise<unknown> = Promise.resolve();
+      act(() => {
+        loading = result.current.createDemoStems();
+      });
+
+      await waitFor(() => expect(pending).toHaveLength(4));
+      pending.reverse().forEach(resolve => resolve({ duration: 100 }));
+      await act(async () => {
+        await loading;
+      });
+
+      expect(result.current.stems.map(stem => stem.instrument)).toEqual(['bass', 'drums', 'other', 'vocals']);
+      decode.mockRestore();
+      fetchMock.mockRestore();
+    });
 
     it('should keep the order of the files', async () => {
       const { result } = await loadTwoStems();
