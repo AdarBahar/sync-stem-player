@@ -52,7 +52,7 @@ This project has been upgraded to use modern web technologies:
 
 ### Prerequisites
 - Modern web browser with Web Audio API support
-- Node.js 18+ (for development)
+- Node.js 20.19+ (for development)
 - npm 8+ or yarn
 
 ### Installation

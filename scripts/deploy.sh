@@ -15,14 +15,15 @@ fi
 
 # Check if Node.js is installed
 if ! command -v node &> /dev/null; then
-    echo "❌ Error: Node.js is not installed. Please install Node.js 18+ and try again."
+    echo "❌ Error: Node.js is not installed. Please install Node.js 20.19+ and try again."
     exit 1
 fi
 
 # Check Node.js version
-NODE_VERSION=$(node -v | cut -d'v' -f2 | cut -d'.' -f1)
-if [ "$NODE_VERSION" -lt 18 ]; then
-    echo "❌ Error: Node.js version 18+ is required. Current version: $(node -v)"
+NODE_MAJOR=$(node -v | cut -d'v' -f2 | cut -d'.' -f1)
+NODE_MINOR=$(node -v | cut -d'v' -f2 | cut -d'.' -f2)
+if [ "$NODE_MAJOR" -lt 20 ] || { [ "$NODE_MAJOR" -eq 20 ] && [ "$NODE_MINOR" -lt 19 ]; }; then
+    echo "❌ Error: Node.js version 20.19+ is required. Current version: $(node -v)"
     exit 1
 fi
 
