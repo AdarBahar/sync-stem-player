@@ -19,6 +19,13 @@ interface UseAudioStemsCreatorOptions {
   onSuccess?: (message: string) => void;
 }
 
+const DEMO_FILE_PATHS = [
+  'examples/demo-stems/Led Zeppelin - Ramble On - bass.mp3',
+  'examples/demo-stems/Led Zeppelin - Ramble On - drums.mp3',
+  'examples/demo-stems/Led Zeppelin - Ramble On - other.mp3',
+  'examples/demo-stems/Led Zeppelin - Ramble On - vocals.mp3'
+];
+
 const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
   const { onError, onSuccess } = options;
   const [stems, setStems] = useState<Stem[]>([]);
@@ -131,118 +138,33 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
     setIsLoading(true);
 
     try {
-      const demoFilePaths = [
-        'examples/demo-stems/Led Zeppelin - Ramble On - bass.mp3',
-        'examples/demo-stems/Led Zeppelin - Ramble On - drums.mp3',
-        'examples/demo-stems/Led Zeppelin - Ramble On - other.mp3',
-        'examples/demo-stems/Led Zeppelin - Ramble On - vocals.mp3'
-      ];
-
       const newStems: Stem[] = [];
-      let hasRealFiles = false;
 
-      // Try to load real demo files first
-      for (let i = 0; i < demoFilePaths.length; i++) {
+      for (let i = 0; i < DEMO_FILE_PATHS.length; i++) {
         try {
-          const response = await fetch(demoFilePaths[i]);
-          if (response.ok) {
-            const blob = await response.blob();
-            const file = new File([blob], demoFilePaths[i].split('/').pop() || `demo-${i}.mp3`, { type: 'audio/mpeg' });
+          const response = await fetch(DEMO_FILE_PATHS[i]);
+          const contentType = response.headers.get('content-type') ?? '';
+          // A server with an SPA fallback answers 200 with index.html for a missing file
+          if (!response.ok || contentType.includes('text/html')) continue;
 
-            const stemId = `demo-${i}`;
-            const stemData = await engine.loadStem(stemId, file);
-            const stem = convertStemDataToStem(stemData);
-            newStems.push(stem);
-            hasRealFiles = true;
-          }
+          const blob = await response.blob();
+          const file = new File([blob], DEMO_FILE_PATHS[i].split('/').pop() || `demo-${i}.mp3`, { type: 'audio/mpeg' });
+          const stemData = await engine.loadStem(`demo-${i}`, file);
+          newStems.push(convertStemDataToStem(stemData));
         } catch {
-          // Demo file not found, will use mock data instead
+          // Demo file missing or unreadable; reported below if none load
         }
       }
 
-      // If no real files found, create mock stems for demo
-      if (!hasRealFiles) {
-        const demoStemsData = [
-          { name: 'Led Zeppelin - Ramble On - bass', instrument: 'bass', color: 'green', icon: 'bass' },
-          { name: 'Led Zeppelin - Ramble On - drums', instrument: 'drums', color: 'blue', icon: 'drums' },
-          { name: 'Led Zeppelin - Ramble On - other', instrument: 'other', color: 'orange', icon: 'other' },
-          { name: 'Led Zeppelin - Ramble On - vocals', instrument: 'vocals', color: 'purple', icon: 'vocals' }
-        ];
-
-        for (let i = 0; i < demoStemsData.length; i++) {
-          const stemData = demoStemsData[i];
-
-          // Create a longer silent audio track for demo
-          const audio = new Audio();
-          // Create a 3-minute silent audio track
-          const sampleRate = 44100;
-          const duration = 180; // 3 minutes
-          const numChannels = 2;
-          const numSamples = sampleRate * duration * numChannels;
-
-          // Create minimal WAV file header + silent data
-          const buffer = new ArrayBuffer(44 + numSamples * 2);
-          const view = new DataView(buffer);
-
-          // WAV header
-          const writeString = (offset: number, string: string) => {
-            for (let i = 0; i < string.length; i++) {
-              view.setUint8(offset + i, string.charCodeAt(i));
-            }
-          };
-
-          writeString(0, 'RIFF');
-          view.setUint32(4, 36 + numSamples * 2, true);
-          writeString(8, 'WAVE');
-          writeString(12, 'fmt ');
-          view.setUint32(16, 16, true);
-          view.setUint16(20, 1, true);
-          view.setUint16(22, numChannels, true);
-          view.setUint32(24, sampleRate, true);
-          view.setUint32(28, sampleRate * numChannels * 2, true);
-          view.setUint16(32, numChannels * 2, true);
-          view.setUint16(34, 16, true);
-          writeString(36, 'data');
-          view.setUint32(40, numSamples * 2, true);
-
-          // Silent audio data (all zeros)
-          for (let j = 44; j < buffer.byteLength; j += 2) {
-            view.setInt16(j, 0, true);
-          }
-
-          const blob = new Blob([buffer], { type: 'audio/wav' });
-          audio.src = URL.createObjectURL(blob);
-
-          const stem: Stem = {
-            id: `demo-${i}`,
-            name: stemData.name,
-            instrument: stemData.instrument,
-            file: 'demo',
-            audio,
-            volume: 100,
-            muted: false,
-            solo: false,
-            color: stemData.color,
-            icon: stemData.icon
-          };
-
-          newStems.push(stem);
-        }
-
-        setDuration(180); // 3 minutes demo duration
-      } else {
-        setDuration(engine.getDuration() || 0);
-      }
-
-      setStems(newStems);
-      setIsLoading(false);
-
-      if (hasRealFiles) {
+      if (newStems.length > 0) {
+        setStems(newStems);
+        setDuration(engine.getDuration());
         onSuccess?.(`Loaded demo: ${newStems.length} stems`);
       } else {
-        onError?.('Demo files not found. Using silent placeholder tracks.');
+        onError?.('The demo tracks are not available on this server. Upload your own stems instead.');
       }
 
+      setIsLoading(false);
       return newStems;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to load demo stems';

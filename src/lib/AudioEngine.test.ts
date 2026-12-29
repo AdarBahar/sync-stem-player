@@ -1,19 +1,19 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 import { AudioEngine } from './AudioEngine';
 
 describe('AudioEngine', () => {
   let engine: AudioEngine;
   let mockCallbacks: {
-    onTimeUpdate: ReturnType<typeof vi.fn>;
-    onPlayStateChange: ReturnType<typeof vi.fn>;
-    onError: ReturnType<typeof vi.fn>;
+    onTimeUpdate: Mock<(currentTime: number) => void>;
+    onPlayStateChange: Mock<(isPlaying: boolean) => void>;
+    onError: Mock<(error: Error) => void>;
   };
 
   beforeEach(() => {
     mockCallbacks = {
-      onTimeUpdate: vi.fn(),
-      onPlayStateChange: vi.fn(),
-      onError: vi.fn(),
+      onTimeUpdate: vi.fn<(currentTime: number) => void>(),
+      onPlayStateChange: vi.fn<(isPlaying: boolean) => void>(),
+      onError: vi.fn<(error: Error) => void>(),
     };
     engine = new AudioEngine(mockCallbacks);
   });
