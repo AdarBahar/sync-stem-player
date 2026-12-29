@@ -21,19 +21,34 @@ const useKeyboardShortcuts = ({
 }: KeyboardShortcutsProps) => {
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
-      // Ignore if user is typing in an input field
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+
       const target = event.target as HTMLElement;
+      const isSlider = target instanceof HTMLInputElement && target.type === 'range';
+
+      // Ignore if user is typing in an input field
       if (
-        target.tagName === 'INPUT' ||
+        (target.tagName === 'INPUT' && !isSlider) ||
         target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
         target.isContentEditable
       ) {
+        return;
+      }
+
+      if (event.code === 'Space') {
+        // A focused button handles Space itself
+        if (target.tagName === 'BUTTON') return;
+      } else if (isSlider) {
+        // A focused slider keeps its own arrow, Home and End keys
         return;
       }
 
       switch (event.code) {
         case 'Space':
           event.preventDefault();
+          // Holding the key must not toggle again and again
+          if (event.repeat) return;
           if (isPlaying) {
             onPause();
           } else {

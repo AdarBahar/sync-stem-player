@@ -35,7 +35,7 @@ export const analytics = {
   },
 
   playbackPaused(currentTime: number, duration: number) {
-    this.track('Playback Paused', { current_time: currentTime, duration, progress_percent: Math.round((currentTime / duration) * 100) });
+    this.track('Playback Paused', { current_time: currentTime, duration, progress_percent: duration > 0 ? Math.round((currentTime / duration) * 100) : 0 });
   },
 
   stemMuted(stemName: string, muted: boolean) {

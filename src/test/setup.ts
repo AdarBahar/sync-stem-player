@@ -15,6 +15,7 @@ class MockAudioElement {
   currentTime = 0;
   duration = 0;
   paused = true;
+  ended = false;
   preload = '';
 
   private listeners: Map<string, Set<EventListener>> = new Map();
