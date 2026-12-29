@@ -50,13 +50,25 @@ describe('AudioEngine', () => {
     });
 
     it('should ask for the playback audio session before the context exists', () => {
-      const audioSession = { type: 'auto' };
+      const before = MockAudioContext.instances.length;
+      let type = 'auto';
+      let contextsWhenSet = -1;
+      const audioSession = {
+        get type() {
+          return type;
+        },
+        set type(value: string) {
+          type = value;
+          contextsWhenSet = MockAudioContext.instances.length;
+        },
+      };
       Object.defineProperty(navigator, 'audioSession', { value: audioSession, configurable: true });
       try {
-        const before = MockAudioContext.instances.length;
         const withSession = new AudioEngine();
 
         expect(audioSession.type).toBe('playback');
+        // No new context existed yet when the type was set
+        expect(contextsWhenSet).toBe(before);
         expect(MockAudioContext.instances).toHaveLength(before + 1);
         withSession.destroy();
       } finally {

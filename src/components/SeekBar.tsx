@@ -38,6 +38,8 @@ const SeekBar = memo(({ duration, getCurrentTime, subscribeToTime, onSeek }: See
           step="0.1"
           value={duration ? (currentTime / duration) * 100 : 0}
           onChange={handleChange}
+          aria-label="Playback position"
+          aria-valuetext={`${formatTime(currentTime)} of ${formatTime(duration)}`}
           className="w-full h-2 bg-slate-700 rounded-full appearance-none cursor-pointer progress-slider"
         />
       </div>
