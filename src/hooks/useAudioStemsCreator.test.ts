@@ -1,15 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import useAudioStemsCreator from './useAudioStemsCreator';
-
-// Helper to trigger metadata loaded on mock audio elements
-const triggerMetadataLoaded = (audio: HTMLAudioElement, duration: number) => {
-  const mockAudio = audio as unknown as {
-    duration: number;
-    _setDuration: (d: number) => void;
-  };
-  mockAudio._setDuration(duration);
-};
+import { MockAudioContext, createAudioFile } from '../test/setup';
 
 describe('useAudioStemsCreator', () => {
   beforeEach(() => {
@@ -44,65 +36,62 @@ describe('useAudioStemsCreator', () => {
   });
 
   describe('instrument detection', () => {
-    it('should detect bass instrument from filename', async () => {
+    it.each([
+      ['song-bass.mp3', 'bass'],
+      ['song-drums.mp3', 'drums'],
+      ['song-vocals.mp3', 'vocals'],
+      ['song-piano.mp3', 'piano'],
+      ['song-guitar.mp3', 'guitar'],
+      ['song-synth.mp3', 'other'],
+    ])('should detect the instrument of %s', async (fileName, instrument) => {
       const { result } = renderHook(() => useAudioStemsCreator());
-      const mockFile = new File(['audio'], 'song-bass.mp3', { type: 'audio/mpeg' });
 
-      act(() => {
-        result.current.createStemsFromFiles([mockFile]);
+      await act(async () => {
+        await result.current.createStemsFromFiles([createAudioFile(fileName, 180)]);
       });
 
-      // Wait for loading state
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(true);
+      expect(result.current.stems).toHaveLength(1);
+      expect(result.current.stems[0].instrument).toBe(instrument);
+      expect(result.current.duration).toBe(180);
+      expect(result.current.isLoading).toBe(false);
+    });
+  });
+
+  describe('loading files', () => {
+    it('should name the files that fail and keep the others in order', async () => {
+      const onError = vi.fn();
+      const onSuccess = vi.fn();
+      const { result } = renderHook(() => useAudioStemsCreator({ onError, onSuccess }));
+
+      await act(async () => {
+        await result.current.createStemsFromFiles([
+          createAudioFile('song-bass.mp3', 100),
+          new File(['not audio'], 'broken.mp3', { type: 'audio/mpeg' }),
+          createAudioFile('song-drums.mp3', 120),
+        ]);
       });
 
-      // Trigger metadata loaded on the audio element
-      await waitFor(() => {
-        const stems = result.current.stems;
-        if (stems.length > 0) {
-          triggerMetadataLoaded(stems[0].audio, 180);
-        }
-      }, { timeout: 500 });
+      expect(result.current.stems.map(stem => stem.instrument)).toEqual(['bass', 'drums']);
+      expect(result.current.duration).toBe(120);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith('Failed to load: broken.mp3');
+      expect(onSuccess).toHaveBeenCalledWith('Loaded 2 stems successfully');
     });
 
-    it('should detect drums instrument from filename', async () => {
-      const { result } = renderHook(() => useAudioStemsCreator());
-      const mockFile = new File(['audio'], 'song-drums.mp3', { type: 'audio/mpeg' });
+    it('should return no stems when every file fails', async () => {
+      const onError = vi.fn();
+      const { result } = renderHook(() => useAudioStemsCreator({ onError }));
 
-      act(() => {
-        result.current.createStemsFromFiles([mockFile]);
+      let stems: unknown[] = [];
+      await act(async () => {
+        stems = await result.current.createStemsFromFiles([
+          new File(['not audio'], 'broken.mp3', { type: 'audio/mpeg' }),
+        ]);
       });
 
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(true);
-      });
-    });
-
-    it('should detect vocals instrument from filename', async () => {
-      const { result } = renderHook(() => useAudioStemsCreator());
-      const mockFile = new File(['audio'], 'song-vocals.mp3', { type: 'audio/mpeg' });
-
-      act(() => {
-        result.current.createStemsFromFiles([mockFile]);
-      });
-
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(true);
-      });
-    });
-
-    it('should detect piano instrument from filename', async () => {
-      const { result } = renderHook(() => useAudioStemsCreator());
-      const mockFile = new File(['audio'], 'song-piano.mp3', { type: 'audio/mpeg' });
-
-      act(() => {
-        result.current.createStemsFromFiles([mockFile]);
-      });
-
-      await waitFor(() => {
-        expect(result.current.isLoading).toBe(true);
-      });
+      expect(stems).toEqual([]);
+      expect(result.current.stems).toEqual([]);
+      expect(onError).toHaveBeenCalledWith('Failed to load: broken.mp3');
     });
   });
 
@@ -118,32 +107,6 @@ describe('useAudioStemsCreator', () => {
       expect(result.current.getCurrentTime()).toBe(0);
       expect(result.current.duration).toBe(0);
       expect(result.current.isPlaying).toBe(false);
-    });
-  });
-
-  describe('callbacks', () => {
-    it('should call onError callback when provided', () => {
-      const onError = vi.fn();
-      const onSuccess = vi.fn();
-
-      const { result } = renderHook(() =>
-        useAudioStemsCreator({ onError, onSuccess })
-      );
-
-      expect(result.current).toBeDefined();
-      // The callbacks are passed to the audio engine
-    });
-
-    it('should call onSuccess callback when stems load successfully', async () => {
-      const onSuccess = vi.fn();
-      const onError = vi.fn();
-
-      renderHook(() =>
-        useAudioStemsCreator({ onError, onSuccess })
-      );
-
-      // Success callback is called after stems are loaded
-      // This would require mocking the full audio loading flow
     });
   });
 
@@ -172,7 +135,8 @@ describe('useAudioStemsCreator', () => {
     it('should skip an HTML fallback page served in place of a demo file', async () => {
       const onError = vi.fn();
       const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-        new Response('<html></html>', { status: 200, headers: { 'content-type': 'text/html' } })
+        // The body would decode: only the content type marks it as the fallback page
+        new Response('duration:10', { status: 200, headers: { 'content-type': 'text/html' } })
       );
 
       const { result } = renderHook(() => useAudioStemsCreator({ onError }));
@@ -193,34 +157,15 @@ describe('useAudioStemsCreator', () => {
     it('should name a demo file that fails to load when the others load', async () => {
       const onError = vi.fn();
       const onSuccess = vi.fn();
-      const created: HTMLAudioElement[] = [];
-      const RealAudio = globalThis.Audio;
-      const audioSpy = vi.spyOn(globalThis, 'Audio').mockImplementation(function () {
-        const audio = new RealAudio();
-        created.push(audio);
-        return audio;
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const body = String(input).includes('bass') ? 'not audio' : 'duration:100';
+        return new Response(body, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
       });
-      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-        new Response('audio', { status: 200, headers: { 'content-type': 'audio/mpeg' } })
-      );
 
       const { result } = renderHook(() => useAudioStemsCreator({ onError, onSuccess }));
 
-      let loading: Promise<unknown> = Promise.resolve();
-      act(() => {
-        loading = result.current.createDemoStems();
-      });
-      // All four files load at the same time
-      await waitFor(() => expect(created).toHaveLength(4));
-      for (let i = 0; i < 4; i++) {
-        if (i === 0) {
-          (created[i] as unknown as { _triggerEvent: (e: string) => void })._triggerEvent('error');
-        } else {
-          triggerMetadataLoaded(created[i], 100);
-        }
-      }
       await act(async () => {
-        await loading;
+        await result.current.createDemoStems();
       });
 
       expect(result.current.stems).toHaveLength(3);
@@ -228,45 +173,80 @@ describe('useAudioStemsCreator', () => {
       expect(onError).toHaveBeenCalledWith('Failed to load: Led Zeppelin - Ramble On - bass.mp3');
       expect(onSuccess).toHaveBeenCalledWith('Loaded demo: 3 stems');
 
-      audioSpy.mockRestore();
       fetchMock.mockRestore();
     });
   });
 
   describe('solo and mute state', () => {
     const loadTwoStems = async () => {
-      const created: HTMLAudioElement[] = [];
-      const RealAudio = globalThis.Audio;
-      const audioSpy = vi.spyOn(globalThis, 'Audio').mockImplementation(function () {
-        const audio = new RealAudio();
-        created.push(audio);
-        return audio;
-      });
-
       const hook = renderHook(() => useAudioStemsCreator());
-      const files = [
-        new File(['a'], 'song-bass.mp3', { type: 'audio/mpeg' }),
-        new File(['b'], 'song-drums.mp3', { type: 'audio/mpeg' }),
-      ];
 
-      let loading: Promise<unknown> = Promise.resolve();
-      act(() => {
-        loading = hook.result.current.createStemsFromFiles(files);
-      });
-      // Both files load at the same time: the second does not wait for the first
-      await waitFor(() => expect(created).toHaveLength(2));
-      // Finish in reverse order; the stems must keep the order of the files
-      triggerMetadataLoaded(created[1], 100);
-      triggerMetadataLoaded(created[0], 100);
       await act(async () => {
-        await loading;
+        await hook.result.current.createStemsFromFiles([
+          createAudioFile('song-bass.mp3', 100),
+          createAudioFile('song-drums.mp3', 100),
+        ]);
       });
 
-      audioSpy.mockRestore();
       return hook;
     };
 
     it('should load files in parallel and keep their order', async () => {
+      // Decodes that the test finishes by hand, to see how many run at once
+      const pending: Array<(buffer: { duration: number }) => void> = [];
+      const decode = vi.spyOn(MockAudioContext.prototype, 'decodeAudioData').mockImplementation(
+        () => new Promise<{ duration: number }>(resolve => { pending.push(resolve); })
+      );
+      const { result } = renderHook(() => useAudioStemsCreator());
+
+      let loading: Promise<unknown> = Promise.resolve();
+      act(() => {
+        loading = result.current.createStemsFromFiles([
+          createAudioFile('song-bass.mp3', 100),
+          createAudioFile('song-drums.mp3', 100),
+        ]);
+      });
+
+      // Both decodes started before either finished
+      await waitFor(() => expect(pending).toHaveLength(2));
+      // Finish in reverse order; the stems must keep the order of the files
+      pending[1]({ duration: 100 });
+      pending[0]({ duration: 100 });
+      await act(async () => {
+        await loading;
+      });
+
+      expect(result.current.stems.map(stem => stem.instrument)).toEqual(['bass', 'drums']);
+      decode.mockRestore();
+    });
+
+    it('should load the four demo files in parallel', async () => {
+      const pending: Array<(buffer: { duration: number }) => void> = [];
+      const decode = vi.spyOn(MockAudioContext.prototype, 'decodeAudioData').mockImplementation(
+        () => new Promise<{ duration: number }>(resolve => { pending.push(resolve); })
+      );
+      const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+        new Response('duration:100', { status: 200, headers: { 'content-type': 'audio/mpeg' } })
+      );
+      const { result } = renderHook(() => useAudioStemsCreator());
+
+      let loading: Promise<unknown> = Promise.resolve();
+      act(() => {
+        loading = result.current.createDemoStems();
+      });
+
+      await waitFor(() => expect(pending).toHaveLength(4));
+      pending.reverse().forEach(resolve => resolve({ duration: 100 }));
+      await act(async () => {
+        await loading;
+      });
+
+      expect(result.current.stems.map(stem => stem.instrument)).toEqual(['bass', 'drums', 'other', 'vocals']);
+      decode.mockRestore();
+      fetchMock.mockRestore();
+    });
+
+    it('should keep the order of the files', async () => {
       const { result } = await loadTwoStems();
       expect(result.current.stems.map(stem => stem.instrument)).toEqual(['bass', 'drums']);
     });
@@ -301,25 +281,9 @@ describe('useAudioStemsCreator', () => {
         renders++;
         return useAudioStemsCreator();
       });
-      const file = new File(['a'], 'song-bass.mp3', { type: 'audio/mpeg' });
-      const created: HTMLAudioElement[] = [];
-      const RealAudio = globalThis.Audio;
-      const audioSpy = vi.spyOn(globalThis, 'Audio').mockImplementation(function () {
-        const audio = new RealAudio();
-        created.push(audio);
-        return audio;
-      });
-
-      let loading: Promise<unknown> = Promise.resolve();
-      act(() => {
-        loading = result.current.createStemsFromFiles([file]);
-      });
-      await waitFor(() => expect(created).toHaveLength(1));
-      triggerMetadataLoaded(created[0], 100);
       await act(async () => {
-        await loading;
+        await result.current.createStemsFromFiles([createAudioFile('song-bass.mp3', 100)]);
       });
-      audioSpy.mockRestore();
 
       const listener = vi.fn();
       const unsubscribe = result.current.subscribeToTime(listener);
