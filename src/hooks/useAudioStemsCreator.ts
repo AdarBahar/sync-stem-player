@@ -98,8 +98,9 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
     }
   };
 
-  const convertStemDataToStem = useCallback((stemData: StemData): Stem => {
-    const { instrument, color, icon } = getInstrumentFromFileName(stemData.name);
+  const convertStemDataToStem = useCallback((stemData: StemData, knownInstrument?: string): Stem => {
+    // A song title such as "All About That Bass" misleads the guess from the file name
+    const { instrument, color, icon } = getInstrumentFromFileName(knownInstrument ?? stemData.name);
     return {
       id: stemData.id,
       name: stemData.name,
@@ -113,7 +114,8 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
     };
   }, []);
 
-  const createStemsFromFiles = useCallback(async (files: File[]) => {
+  /** `instruments` has the instrument of each file. Without it, the file name decides. */
+  const createStemsFromFiles = useCallback(async (files: File[], instruments: string[] = []) => {
     const engine = getOrCreateAudioEngine();
     setIsLoading(true);
 
@@ -127,7 +129,7 @@ const useAudioStemsCreator = (options: UseAudioStemsCreatorOptions = {}) => {
       const failedFiles: string[] = [];
       results.forEach((result, index) => {
         if (result.status === 'fulfilled') {
-          newStems.push(convertStemDataToStem(result.value));
+          newStems.push(convertStemDataToStem(result.value, instruments[index]));
         } else {
           failedFiles.push(files[index].name);
         }

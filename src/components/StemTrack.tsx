@@ -86,9 +86,9 @@ const StemTrack = memo(({ stem, soloedStemId, onVolumeChange, onMute, onSolo }: 
 
   return (
     <div className={`bg-slate-900/75 rounded-xl p-4 border border-slate-800 hover:border-slate-700 transition-all duration-300 border-l-4 ${colorClasses.track} group`}>
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         {/* Track Info */}
-        <div className="flex items-center gap-3 min-w-0 flex-1">
+        <div className="flex items-center gap-3 min-w-[8rem] flex-1">
           <div className={`w-10 h-10 rounded-lg flex items-center justify-center border ${colorClasses.icon} group-hover:scale-105 transition-transform duration-200 flex-shrink-0`}>
             {getIcon(stem.icon)}
           </div>

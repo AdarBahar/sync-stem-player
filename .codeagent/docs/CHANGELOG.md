@@ -5,6 +5,14 @@ All notable changes to the Synchronized Stem Player project will be documented i
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- A page of the same origin can show the player in an iframe (`?embed`) and load stems into it. See the README.
+
+### Changed
+- The controls of a track go to a second line on a narrow screen.
+
 ## [2.0.0] - 2025-01-04
 
 ### 🚀 Major Release - React Migration

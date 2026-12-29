@@ -8,6 +8,8 @@ import useKeyboardShortcuts from '../hooks/useKeyboardShortcuts';
 import { analytics } from '../lib/analytics';
 
 interface StemPlayerProps {
+  /** In an iframe: no header and footer, and the height follows the content */
+  embedded?: boolean;
   stems: Stem[];
   isPlaying: boolean;
   getCurrentTime: () => number;
@@ -24,6 +26,7 @@ interface StemPlayerProps {
 }
 
 const StemPlayer: React.FC<StemPlayerProps> = ({
+  embedded = false,
   stems,
   isPlaying,
   getCurrentTime,
@@ -120,7 +123,7 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
   }, [getCurrentTime, onBack]);
 
   return (
-    <div className="min-h-screen bg-slate-950 flex flex-col relative overflow-hidden">
+    <div className={`${embedded ? '' : 'min-h-screen '}bg-slate-950 flex flex-col relative overflow-hidden`}>
       {/* Video Background */}
       <video
         ref={videoRef}
@@ -135,7 +138,7 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
       <div className="absolute inset-0 bg-slate-950/50 z-10" />
 
       {/* Header */}
-      <div className="sticky top-0 z-50 bg-slate-950/60 backdrop-blur-xl border-b border-slate-800">
+      {!embedded && <div className="sticky top-0 z-50 bg-slate-950/60 backdrop-blur-xl border-b border-slate-800">
         <div className="max-w-7xl mx-auto px-8 py-4">
           <div className="flex items-center justify-between">
             <button
@@ -154,11 +157,11 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
             <div className="w-32"></div>
           </div>
         </div>
-      </div>
+      </div>}
 
       {/* Main Content */}
       <div className="flex-1 relative z-20">
-        <div className="max-w-7xl mx-auto px-8 py-6">
+        <div className={embedded ? 'p-4' : 'max-w-7xl mx-auto px-8 py-6'}>
           {/* Master Control Panel */}
           <div className="bg-slate-900/80 rounded-2xl p-6 mb-6 border border-slate-800 shadow-2xl">
             {/* Transport Controls */}
@@ -256,9 +259,9 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
       </div>
 
       {/* Footer */}
-      <div className="relative z-20">
+      {!embedded && <div className="relative z-20">
         <Footer />
-      </div>
+      </div>}
     </div>
   );
 };

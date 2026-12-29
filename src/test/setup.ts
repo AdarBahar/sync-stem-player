@@ -31,6 +31,12 @@ vi.stubGlobal('URL', class extends originalURL {
   static revokeObjectURL = vi.fn();
 });
 
+// jsdom has no ResizeObserver
+vi.stubGlobal('ResizeObserver', class {
+  observe() {}
+  disconnect() {}
+});
+
 // Mock Web Audio API
 class MockAudioParam {
   value = 1;
