@@ -23,7 +23,7 @@ describe('useAudioStemsCreator', () => {
       expect(result.current.stems).toEqual([]);
       expect(result.current.isLoading).toBe(false);
       expect(result.current.isPlaying).toBe(false);
-      expect(result.current.currentTime).toBe(0);
+      expect(result.current.getCurrentTime()).toBe(0);
       expect(result.current.duration).toBe(0);
     });
 
@@ -115,7 +115,7 @@ describe('useAudioStemsCreator', () => {
       });
 
       expect(result.current.stems).toEqual([]);
-      expect(result.current.currentTime).toBe(0);
+      expect(result.current.getCurrentTime()).toBe(0);
       expect(result.current.duration).toBe(0);
       expect(result.current.isPlaying).toBe(false);
     });
@@ -210,8 +210,9 @@ describe('useAudioStemsCreator', () => {
       act(() => {
         loading = result.current.createDemoStems();
       });
+      // All four files load at the same time
+      await waitFor(() => expect(created).toHaveLength(4));
       for (let i = 0; i < 4; i++) {
-        await waitFor(() => expect(created).toHaveLength(i + 1));
         if (i === 0) {
           (created[i] as unknown as { _triggerEvent: (e: string) => void })._triggerEvent('error');
         } else {
@@ -252,10 +253,11 @@ describe('useAudioStemsCreator', () => {
       act(() => {
         loading = hook.result.current.createStemsFromFiles(files);
       });
-      await waitFor(() => expect(created).toHaveLength(1));
-      triggerMetadataLoaded(created[0], 100);
+      // Both files load at the same time: the second does not wait for the first
       await waitFor(() => expect(created).toHaveLength(2));
+      // Finish in reverse order; the stems must keep the order of the files
       triggerMetadataLoaded(created[1], 100);
+      triggerMetadataLoaded(created[0], 100);
       await act(async () => {
         await loading;
       });
@@ -263,6 +265,11 @@ describe('useAudioStemsCreator', () => {
       audioSpy.mockRestore();
       return hook;
     };
+
+    it('should load files in parallel and keep their order', async () => {
+      const { result } = await loadTwoStems();
+      expect(result.current.stems.map(stem => stem.instrument)).toEqual(['bass', 'drums']);
+    });
 
     it('should show a muted stem as unmuted after it is soloed', async () => {
       const { result } = await loadTwoStems();
@@ -284,6 +291,49 @@ describe('useAudioStemsCreator', () => {
 
       expect(result.current.stems[0]).toMatchObject({ muted: true, solo: false });
       expect(result.current.stems.some(stem => stem.solo)).toBe(false);
+    });
+  });
+
+  describe('playback time', () => {
+    it('should notify time subscribers without a render of the hook', async () => {
+      let renders = 0;
+      const { result } = renderHook(() => {
+        renders++;
+        return useAudioStemsCreator();
+      });
+      const file = new File(['a'], 'song-bass.mp3', { type: 'audio/mpeg' });
+      const created: HTMLAudioElement[] = [];
+      const RealAudio = globalThis.Audio;
+      const audioSpy = vi.spyOn(globalThis, 'Audio').mockImplementation(function () {
+        const audio = new RealAudio();
+        created.push(audio);
+        return audio;
+      });
+
+      let loading: Promise<unknown> = Promise.resolve();
+      act(() => {
+        loading = result.current.createStemsFromFiles([file]);
+      });
+      await waitFor(() => expect(created).toHaveLength(1));
+      triggerMetadataLoaded(created[0], 100);
+      await act(async () => {
+        await loading;
+      });
+      audioSpy.mockRestore();
+
+      const listener = vi.fn();
+      const unsubscribe = result.current.subscribeToTime(listener);
+      const rendersBefore = renders;
+
+      act(() => result.current.seek(42));
+
+      expect(result.current.getCurrentTime()).toBe(42);
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(renders).toBe(rendersBefore);
+
+      unsubscribe();
+      act(() => result.current.seek(10));
+      expect(listener).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Play, Pause, Volume2, VolumeX, SkipBack, SkipForward, ArrowLeft } from 'lucide-react';
 import StemTrack from './StemTrack';
+import SeekBar from './SeekBar';
 import Footer from './Footer';
 import { Stem } from '../hooks/useAudioStemsCreator';
 import useKeyboardShortcuts from '../hooks/useKeyboardShortcuts';
@@ -9,7 +10,8 @@ import { analytics } from '../lib/analytics';
 interface StemPlayerProps {
   stems: Stem[];
   isPlaying: boolean;
-  currentTime: number;
+  getCurrentTime: () => number;
+  subscribeToTime: (listener: () => void) => () => void;
   duration: number;
   onBack: () => void;
   onPlay: () => void;
@@ -24,7 +26,8 @@ interface StemPlayerProps {
 const StemPlayer: React.FC<StemPlayerProps> = ({
   stems,
   isPlaying,
-  currentTime,
+  getCurrentTime,
+  subscribeToTime,
   duration,
   onBack,
   onPlay,
@@ -44,14 +47,15 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
     onPlay,
     onPause,
     onSeek,
-    currentTime,
+    getCurrentTime,
     duration,
   });
 
   // Sync video playback with audio playback
   useEffect(() => {
     if (videoRef.current) {
-      if (isPlaying) {
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (isPlaying && !reducedMotion) {
         videoRef.current.play().catch(() => {
           // Ignore autoplay errors
         });
@@ -72,13 +76,13 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
 
   const togglePlayPause = useCallback(() => {
     if (isPlaying) {
-      analytics.playbackPaused(currentTime, duration);
+      analytics.playbackPaused(getCurrentTime(), duration);
       onPause();
     } else {
       analytics.playbackStarted(stems.length);
       onPlay();
     }
-  }, [isPlaying, currentTime, duration, stems.length, onPause, onPlay]);
+  }, [isPlaying, getCurrentTime, duration, stems.length, onPause, onPlay]);
 
   const handleStemVolumeChange = useCallback((stemId: string, volume: number) => {
     const stem = stems.find(s => s.id === stemId);
@@ -111,21 +115,9 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
   }, [onMasterVolumeChange]);
 
   const handleBack = useCallback(() => {
-    analytics.backToUpload(currentTime);
+    analytics.backToUpload(getCurrentTime());
     onBack();
-  }, [currentTime, onBack]);
-
-  const formatTime = (time: number) => {
-    const minutes = Math.floor(time / 60);
-    const seconds = Math.floor(time % 60);
-    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
-  };
-
-  const handleProgressChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const newTime = (parseFloat(e.target.value) / 100) * duration;
-    analytics.seeked(currentTime, newTime, duration);
-    onSeek(newTime);
-  }, [currentTime, duration, onSeek]);
+  }, [getCurrentTime, onBack]);
 
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col relative overflow-hidden">
@@ -137,6 +129,7 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
         muted
         loop
         playsInline
+        preload="metadata"
       />
 
       <div className="absolute inset-0 bg-slate-950/50 z-10" />
@@ -167,7 +160,7 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
       <div className="flex-1 relative z-20">
         <div className="max-w-7xl mx-auto px-8 py-6">
           {/* Master Control Panel */}
-          <div className="bg-slate-900/40 backdrop-blur-xl rounded-2xl p-6 mb-6 border border-slate-800 shadow-2xl">
+          <div className="bg-slate-900/80 rounded-2xl p-6 mb-6 border border-slate-800 shadow-2xl">
             {/* Transport Controls */}
             <div className="flex items-center justify-center space-x-4 mb-6">
               <button
@@ -207,24 +200,12 @@ const StemPlayer: React.FC<StemPlayerProps> = ({
               <span className="text-slate-400"> Home/End</span> start/end
             </div>
 
-            {/* Progress Bar */}
-            <div className="mb-4">
-              <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
-                <span className="font-mono">{formatTime(currentTime)}</span>
-                <span className="font-mono">{formatTime(duration)}</span>
-              </div>
-              <div className="relative">
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  value={duration ? (currentTime / duration) * 100 : 0}
-                  onChange={handleProgressChange}
-                  className="w-full h-2 bg-slate-700 rounded-full appearance-none cursor-pointer progress-slider"
-                />
-              </div>
-            </div>
+            <SeekBar
+              duration={duration}
+              getCurrentTime={getCurrentTime}
+              subscribeToTime={subscribeToTime}
+              onSeek={onSeek}
+            />
 
             {/* All Tracks Muted Warning */}
             {allTracksMuted && (

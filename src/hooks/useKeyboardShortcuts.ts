@@ -5,7 +5,7 @@ interface KeyboardShortcutsProps {
   onPlay: () => void;
   onPause: () => void;
   onSeek: (time: number) => void;
-  currentTime: number;
+  getCurrentTime: () => number;
   duration: number;
 }
 
@@ -16,7 +16,7 @@ const useKeyboardShortcuts = ({
   onPlay,
   onPause,
   onSeek,
-  currentTime,
+  getCurrentTime,
   duration,
 }: KeyboardShortcutsProps) => {
   const handleKeyDown = useCallback(
@@ -58,12 +58,12 @@ const useKeyboardShortcuts = ({
 
         case 'ArrowLeft':
           event.preventDefault();
-          onSeek(Math.max(0, currentTime - SEEK_AMOUNT));
+          onSeek(Math.max(0, getCurrentTime() - SEEK_AMOUNT));
           break;
 
         case 'ArrowRight':
           event.preventDefault();
-          onSeek(Math.min(duration, currentTime + SEEK_AMOUNT));
+          onSeek(Math.min(duration, getCurrentTime() + SEEK_AMOUNT));
           break;
 
         case 'Home':
@@ -80,7 +80,7 @@ const useKeyboardShortcuts = ({
           break;
       }
     },
-    [isPlaying, onPlay, onPause, onSeek, currentTime, duration]
+    [isPlaying, onPlay, onPause, onSeek, getCurrentTime, duration]
   );
 
   useEffect(() => {
