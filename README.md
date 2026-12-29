@@ -204,7 +204,6 @@ npm run build:mamp
 ## 📊 Performance
 
 - **Low Latency**: Minimal audio delay
-- **Efficient Memory**: Optimized for large files
 - **Smooth Playback**: No audio dropouts
 - **Sample-accurate sync**: all stems start on one Web Audio clock
 

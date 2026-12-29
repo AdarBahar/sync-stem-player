@@ -47,6 +47,11 @@ const trackSettled = (
   pending.set(key, { timer: setTimeout(() => send(key), SETTLE_MS), event, properties: merged });
 };
 
+// A tab that closes within the settle time must not lose its waiting events
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => analytics.flush());
+}
+
 export const analytics = {
   /** Sends the events that still wait for their control to settle. */
   flush() {
@@ -92,8 +97,9 @@ export const analytics = {
     this.track('Stem Soloed', { stem_name: stemName, soloed });
   },
 
-  stemVolumeChanged(stemName: string, volume: number) {
-    trackSettled(`stem-volume:${stemName}`, 'Stem Volume Changed', { stem_name: stemName, volume });
+  stemVolumeChanged(stemId: string, stemName: string, volume: number) {
+    // Keyed by id: two stems can have the same name
+    trackSettled(`stem-volume:${stemId}`, 'Stem Volume Changed', { stem_name: stemName, volume });
   },
 
   masterVolumeChanged(volume: number) {

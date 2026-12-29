@@ -34,19 +34,6 @@ services:
     environment:
       - NODE_ENV=development
 
-  # Legacy development server
-  legacy-dev:
-    image: node:18-alpine
-    container_name: stem-player-legacy
-    working_dir: /app
-    ports:
-      - "3000:3000"
-    volumes:
-      - ./:/app
-    command: npx live-server --port=3000 --host=0.0.0.0 --open=/
-    profiles:
-      - legacy
-
 networks:
   default:
     name: stem-player-network
