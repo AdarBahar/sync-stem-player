@@ -8,7 +8,6 @@ const createMockStem = (overrides: Partial<Stem> = {}): Stem => ({
   name: 'Test Bass',
   instrument: 'bass',
   file: new File(['audio'], 'test.mp3', { type: 'audio/mpeg' }),
-  audio: new Audio(),
   volume: 100,
   muted: false,
   solo: false,
